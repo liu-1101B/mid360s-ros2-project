@@ -22,6 +22,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from path_security import resolve_download_path
+
 # ---------------------------------------------------------------- 路径
 HOME = Path.home()
 BASE_DIR = Path(__file__).resolve().parent
@@ -517,13 +519,11 @@ def api_bags():
 
 @app.get("/api/download/{kind}/{name:path}")
 def api_download(kind: str, name: str):
-    if kind not in {"maps", "bags"} or not name:
-        return JSONResponse({"error": "not found"}, 404)
-    base = (MAPS_DIR if kind == "maps" else BAGS_DIR).resolve()
-    p = (base / name).resolve()
-    if p == base or not p.is_relative_to(base):
+    try:
+        base, p = resolve_download_path(kind, name, MAPS_DIR, BAGS_DIR)
+    except PermissionError:
         return JSONResponse({"error": "path traversal"}, 403)
-    if kind == "maps" and (not p.is_file() or p.suffix.lower() != ".pcd"):
+    except FileNotFoundError:
         return JSONResponse({"error": "not found"}, 404)
     if p.is_dir() and kind == "bags":
         zip_path = base / (p.name + ".zip")
