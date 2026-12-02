@@ -16,4 +16,5 @@ if ! ping -I "${LIDAR_IFACE}" -c 2 -W 2 "${LIDAR_IP}" >/dev/null 2>&1; then
   exit 1
 fi
 echo "雷达 ${LIDAR_IP} 可达"
+mid360_prepare_livox_config
 exec ros2 launch "${LIVOX_LAUNCH}"
