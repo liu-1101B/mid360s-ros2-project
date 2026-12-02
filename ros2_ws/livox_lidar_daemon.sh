@@ -42,6 +42,11 @@ while [[ "${STOP}" -eq 0 ]]; do
   fi
 
   echo "[livox-supervisor] launching driver"
+  if ! mid360_prepare_livox_config; then
+    echo "[livox-supervisor] invalid SDK config; retry in 30s"
+    sleep 30
+    continue
+  fi
   setsid ros2 launch "${LIVOX_LAUNCH}" &
   DRIVER_PID=$!
   # SDK discovery/initialization may take ~20s on a cold boot.
