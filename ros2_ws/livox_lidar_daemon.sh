@@ -16,7 +16,10 @@ stop_driver() {
       kill -0 "${DRIVER_PID}" 2>/dev/null || break
       sleep 1
     done
-    kill -KILL -- "-${DRIVER_PID}" 2>/dev/null || true
+    if kill -0 "${DRIVER_PID}" 2>/dev/null; then
+      kill -KILL -- "-${DRIVER_PID}" 2>/dev/null || kill -KILL "${DRIVER_PID}" 2>/dev/null || true
+    fi
+    wait "${DRIVER_PID}" 2>/dev/null || true
   fi
   DRIVER_PID=""
 }
