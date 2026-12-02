@@ -29,6 +29,9 @@ LIDAR_TOPIC="${LIDAR_TOPIC:-/livox/lidar}"
 IMU_TOPIC="${IMU_TOPIC:-/livox/imu}"
 DISK_MIN_FREE_GB="${DISK_MIN_FREE_GB:-8}"
 DISK_STOP_FREE_GB="${DISK_STOP_FREE_GB:-4}"
+FASTLIO_RSS_WARN_GB="${FASTLIO_RSS_WARN_GB:-8}"
+FASTLIO_RSS_STOP_GB="${FASTLIO_RSS_STOP_GB:-16}"
+SYSTEM_MEM_STOP_GB="${SYSTEM_MEM_STOP_GB:-2}"
 
 MAPS_DIR="${MAPS_DIR:-${ROS_WS}/maps}"
 BAGS_DIR="${BAGS_DIR:-${ROS_WS}/bags}"
@@ -54,4 +57,18 @@ mid360_source_ros() {
 mid360_free_gb() {
   local target="${1:-${BAGS_DIR}}"
   df -Pk "${target}" | awk 'NR==2 {printf "%d", $4 / 1024 / 1024}'
+}
+
+mid360_rss_gb() {
+  local pid="$1" rss_kb
+  rss_kb="$(awk '/^VmRSS:/ {print $2}' "/proc/${pid}/status" 2>/dev/null || true)"
+  [[ "${rss_kb}" =~ ^[0-9]+$ ]] || { echo 0; return; }
+  echo $((rss_kb / 1024 / 1024))
+}
+
+mid360_mem_available_gb() {
+  local kb
+  kb="$(awk '/^MemAvailable:/ {print $2}' /proc/meminfo 2>/dev/null || true)"
+  [[ "${kb}" =~ ^[0-9]+$ ]] || { echo 0; return; }
+  echo $((kb / 1024 / 1024))
 }
