@@ -564,6 +564,12 @@ def api_download(kind: str, name: str):
     except FileNotFoundError:
         return JSONResponse({"error": "not found"}, 404)
     if p.is_dir() and kind == "bags":
+        if mapctl.running() and mapctl.bag_dir:
+            try:
+                if Path(mapctl.bag_dir).resolve() == p:
+                    return JSONResponse({"error": "cannot archive a bag while it is being recorded"}, 409)
+            except OSError:
+                pass
         # ZIP creation temporarily duplicates the bag on the same filesystem.
         # Refuse the operation unless the uncompressed upper bound still leaves
         # the configured emergency reserve available.
