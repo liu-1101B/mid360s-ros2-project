@@ -1,36 +1,63 @@
-#!/bin/bash
-# Livox MID-360S 驱动守护脚本（由 systemd 服务调用，也可手动运行）
-# 功能: 等待雷达可达 -> 启动驱动 -> 驱动退出后自动重启
-source /opt/ros/jazzy/setup.bash
-source /home/lab006/ros2_ws/install/setup.bash
+#!/usr/bin/env bash
+# Livox driver supervisor: process liveness is not enough; verify actual ROS data.
+set -uo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+source "${SCRIPT_DIR}/lib/project_env.sh"
 
-LIDAR_IP=192.168.1.157
-LAUNCH=/home/lab006/m360src/livox_ros_driver2-master/launch_ROS2/msg_MID360s_launch.py
+mid360_source_ros || exit 1
+mkdir -p "${ROS_WS}/log"
+DRIVER_PID=""
+STOP=0
 
-echo "[livox-daemon] 等待 end0 链路起来 (最多 120s)..."
-for i in $(seq 1 60); do
-  ip link show end0 2>/dev/null | grep -q LOWER_UP && break
-  sleep 2
-done
+stop_driver() {
+  if [[ -n "${DRIVER_PID}" ]] && kill -0 "${DRIVER_PID}" 2>/dev/null; then
+    kill -TERM -- "-${DRIVER_PID}" 2>/dev/null || kill -TERM "${DRIVER_PID}" 2>/dev/null || true
+    for _ in {1..10}; do
+      kill -0 "${DRIVER_PID}" 2>/dev/null || break
+      sleep 1
+    done
+    kill -KILL -- "-${DRIVER_PID}" 2>/dev/null || true
+  fi
+  DRIVER_PID=""
+}
 
-echo "[livox-daemon] 等待雷达 $LIDAR_IP 可达 (最多 120s)..."
-up=0
-for i in $(seq 1 60); do
-  if ping -c 1 -W 2 "$LIDAR_IP" > /dev/null 2>&1; then
-    up=1
-    echo "[livox-daemon] 雷达可达，启动驱动"
+trap 'STOP=1; stop_driver' INT TERM EXIT
+
+echo "[livox-supervisor] waiting for ${LIDAR_IFACE} and ${LIDAR_IP}"
+for _ in {1..60}; do
+  [[ "${STOP}" -eq 1 ]] && exit 0
+  if ip link show "${LIDAR_IFACE}" 2>/dev/null | grep -q LOWER_UP &&
+     ping -I "${LIDAR_IFACE}" -c 1 -W 2 "${LIDAR_IP}" >/dev/null 2>&1; then
     break
   fi
   sleep 2
 done
-if [ "$up" -ne 1 ]; then
-  echo "[livox-daemon] 雷达一直不可达，退出等待 systemd 10s 后重试"
-  exit 1
-fi
 
-cd /home/lab006/ros2_ws
-while true; do
-  ros2 launch "$LAUNCH"
-  echo "[livox-daemon] 驱动退出(code=$?)，5 秒后重启..."
-  sleep 5
+while [[ "${STOP}" -eq 0 ]]; do
+  if ! ip link show "${LIDAR_IFACE}" 2>/dev/null | grep -q LOWER_UP ||
+     ! ping -I "${LIDAR_IFACE}" -c 1 -W 2 "${LIDAR_IP}" >/dev/null 2>&1; then
+    echo "[livox-supervisor] network unavailable; retry in 5s"
+    sleep 5
+    continue
+  fi
+
+  echo "[livox-supervisor] launching driver"
+  setsid ros2 launch "${LIVOX_LAUNCH}" &
+  DRIVER_PID=$!
+
+  while [[ "${STOP}" -eq 0 ]] && kill -0 "${DRIVER_PID}" 2>/dev/null; do
+    sleep 15
+    [[ "${STOP}" -eq 1 ]] && break
+    if ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8; then
+      echo "[livox-supervisor] driver alive but ROS data unhealthy; restarting"
+      stop_driver
+      break
+    fi
+  done
+
+  if [[ "${STOP}" -eq 0 ]]; then
+    stop_driver
+    echo "[livox-supervisor] driver stopped/unhealthy; retry in 5s"
+    sleep 5
+  fi
 done
