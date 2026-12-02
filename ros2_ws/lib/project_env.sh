@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# Shared runtime paths and ROS environment for the MID-360S project.
+# This file is sourced by scripts under ros2_ws/.
+
+_MID360_LIB_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_MID360_WS_DEFAULT="$(cd -- "${_MID360_LIB_DIR}/.." && pwd)"
+MID360_PROJECT_ROOT="${MID360_PROJECT_ROOT:-$(cd -- "${_MID360_WS_DEFAULT}/.." && pwd)}"
+
+_CONFIG_DEFAULT="${MID360_PROJECT_ROOT}/config/system.env"
+_CONFIG_LOCAL="${MID360_PROJECT_ROOT}/config/system.local.env"
+if [[ -f "${_CONFIG_DEFAULT}" ]]; then
+  # shellcheck disable=SC1090
+  source "${_CONFIG_DEFAULT}"
+fi
+if [[ -f "${_CONFIG_LOCAL}" ]]; then
+  # shellcheck disable=SC1090
+  source "${_CONFIG_LOCAL}"
+fi
+
+ROS_DISTRO="${ROS_DISTRO:-jazzy}"
+ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO}/setup.bash}"
+ROS_WS="${ROS_WS:-${_MID360_WS_DEFAULT}}"
+ROS_INSTALL_SETUP="${ROS_INSTALL_SETUP:-${ROS_WS}/install/setup.bash}"
+
+LIDAR_IP="${LIDAR_IP:-192.168.1.157}"
+LIDAR_HOST_IP="${LIDAR_HOST_IP:-192.168.1.50}"
+LIDAR_IFACE="${LIDAR_IFACE:-end0}"
+LIDAR_TOPIC="${LIDAR_TOPIC:-/livox/lidar}"
+IMU_TOPIC="${IMU_TOPIC:-/livox/imu}"
+DISK_MIN_FREE_GB="${DISK_MIN_FREE_GB:-8}"
+DISK_STOP_FREE_GB="${DISK_STOP_FREE_GB:-4}"
+
+MAPS_DIR="${MAPS_DIR:-${ROS_WS}/maps}"
+BAGS_DIR="${BAGS_DIR:-${ROS_WS}/bags}"
+LIVOX_LAUNCH="${LIVOX_LAUNCH:-${MID360_PROJECT_ROOT}/m360src/livox_ros_driver2-master/launch_ROS2/msg_MID360s_launch.py}"
+FASTLIO_CONFIG="${FASTLIO_CONFIG:-${MID360_PROJECT_ROOT}/m360src/FAST_LIO-ROS2/config/mid360.yaml}"
+FASTLIO_BIN="${FASTLIO_BIN:-${ROS_WS}/install/fast_lio/lib/fast_lio/fastlio_mapping}"
+
+mid360_source_ros() {
+  if [[ ! -f "${ROS_SETUP}" ]]; then
+    echo "[错误] 找不到 ROS 环境: ${ROS_SETUP}" >&2
+    return 1
+  fi
+  # shellcheck disable=SC1090
+  source "${ROS_SETUP}"
+  if [[ ! -f "${ROS_INSTALL_SETUP}" ]]; then
+    echo "[错误] 找不到工作区环境: ${ROS_INSTALL_SETUP}" >&2
+    return 1
+  fi
+  # shellcheck disable=SC1090
+  source "${ROS_INSTALL_SETUP}"
+}
+
+mid360_free_gb() {
+  local target="${1:-${BAGS_DIR}}"
+  df -Pk "${target}" | awk 'NR==2 {printf "%d", $4 / 1024 / 1024}'
+}
