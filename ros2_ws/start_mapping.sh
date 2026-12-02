@@ -6,7 +6,7 @@ source "${SCRIPT_DIR}/lib/project_env.sh"
 mid360_source_ros
 
 TAG="${1:-map}"
-TAG="$(python3 -c 'import re,sys; print(re.sub(r"[^\\w-]", "_", sys.argv[1], flags=re.UNICODE)[:48])' "${TAG}")"
+TAG="$(python3 -c 'import re,sys; print(re.sub(r"[^\w-]", "_", sys.argv[1], flags=re.UNICODE)[:48])' "${TAG}")"
 [[ -n "${TAG}" ]] || TAG="map"
 TS="$(date +%Y%m%d_%H%M%S)"
 START_EPOCH="$(date +%s)"
