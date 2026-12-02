@@ -86,6 +86,15 @@ async def dashboard_auth(request, call_next):
         expected = f"Bearer {DASHBOARD_TOKEN}"
         if not hmac.compare_digest(supplied, expected):
             return JSONResponse({"detail": "authentication required"}, status_code=401)
+        response = await call_next(request)
+        # The browser WebSocket API cannot set Authorization headers. Establish
+        # a same-origin HttpOnly cookie after a successful token-authenticated API
+        # request instead of putting the secret in the WebSocket URL/query string.
+        response.set_cookie(
+            "mid360_dashboard_auth", DASHBOARD_TOKEN, httponly=True,
+            secure=request.url.scheme == "https", samesite="strict", path="/"
+        )
+        return response
     return await call_next(request)
 
 
@@ -552,7 +561,7 @@ def api_download(kind: str, name: str):
 async def ws_points(ws: WebSocket):
     if DASHBOARD_TOKEN:
         import hmac
-        supplied = ws.query_params.get("token", "")
+        supplied = ws.cookies.get("mid360_dashboard_auth", "")
         if not hmac.compare_digest(supplied, DASHBOARD_TOKEN):
             await ws.close(code=1008)
             return
