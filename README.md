@@ -103,8 +103,9 @@ cd ~/ros2_ws && colcon build --symlink-install
 
 浏览器一站式看雷达状态、实时 3D 点云、一键建图。
 
-- **访问**：本机 `http://127.0.0.1:8082`，局域网 `http://<Jetson 任一 IP>:8082`
-  （监听 0.0.0.0，手机/PC 同网段即可打开操作）。
+- **访问**：默认仅监听本机 `http://127.0.0.1:8082`。如需局域网访问，在
+  `config/system.local.env` 中设置 `DASHBOARD_HOST=0.0.0.0` 和强随机
+  `MID360_DASHBOARD_TOKEN`，再重启服务；浏览器会提示输入令牌。
 - **功能**：
   - 状态面板：end0 链路/IP、驱动服务与进程、点云频率（~10Hz）、IMU 频率（200Hz）、
     帧龄、磁盘剩余
