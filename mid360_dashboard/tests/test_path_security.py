@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from path_security import resolve_download_path
+from mid360_dashboard.path_security import resolve_download_path
 
 
 class DownloadPathTests(unittest.TestCase):
