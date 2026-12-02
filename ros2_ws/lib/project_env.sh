@@ -63,14 +63,26 @@ mid360_source_ros() {
     echo "[错误] 找不到 ROS 环境: ${ROS_SETUP}" >&2
     return 1
   fi
-  # shellcheck disable=SC1090
-  source "${ROS_SETUP}"
   if [[ ! -f "${ROS_INSTALL_SETUP}" ]]; then
     echo "[错误] 找不到工作区环境: ${ROS_INSTALL_SETUP}" >&2
     return 1
   fi
+  # ROS/colcon 的 setup 脚本引用未加保护的可选变量
+  # (AMENT_TRACE_SETUP_FILES / COLCON_TRACE)，与 `set -u` 不兼容，
+  # 因此 source 期间临时关闭 nounset，完成后按调用者原状态恢复
+  # （不改变调用者的 -u 开关状态）。
+  local _mid360_nounset_was_off=0
+  case "$-" in *u*) ;; *) _mid360_nounset_was_off=1 ;; esac
+  set +u
+  # shellcheck disable=SC1090
+  source "${ROS_SETUP}"
   # shellcheck disable=SC1090
   source "${ROS_INSTALL_SETUP}"
+  if [[ "${_mid360_nounset_was_off}" -eq 1 ]]; then
+    set +u
+  else
+    set -u
+  fi
 }
 
 mid360_free_gb() {
