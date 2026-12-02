@@ -202,8 +202,13 @@ window.addEventListener('resize', onResize);
 
 /* ================= WebSocket 点云 ================= */
 let wsFrames = 0, wsLastFpsT = performance.now(), curPts = 0, wsEverGot = false;
+let authToken = sessionStorage.getItem('mid360DashboardToken') || '';
+function wsUrl() {
+  const base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/points';
+  return authToken ? base + '?token=' + encodeURIComponent(authToken) : base;
+}
 function connectWS() {
-  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/points');
+  const ws = new WebSocket(wsUrl());
   ws.binaryType = 'arraybuffer';
   ws.onmessage = (ev) => {
     const arr = new Float32Array(ev.data);
@@ -239,7 +244,19 @@ const $ = id => document.getElementById(id);
 function setBadge(el, cls, text) { el.className = 'v ' + cls; el.textContent = text; }
 
 async function fetchJSON(url, opts) {
-  const r = await fetch(url, opts);
+  const options = opts || {};
+  const headers = new Headers(options.headers || {});
+  if (authToken) headers.set('Authorization', 'Bearer ' + authToken);
+  let r = await fetch(url, { ...options, headers });
+  if (r.status === 401) {
+    const entered = prompt('请输入 MID-360S Dashboard 访问令牌');
+    if (!entered) throw new Error('未提供访问令牌');
+    authToken = entered;
+    sessionStorage.setItem('mid360DashboardToken', authToken);
+    headers.set('Authorization', 'Bearer ' + authToken);
+    r = await fetch(url, { ...options, headers });
+  }
+  if (!r.ok) throw new Error('HTTP ' + r.status);
   return r.json();
 }
 
