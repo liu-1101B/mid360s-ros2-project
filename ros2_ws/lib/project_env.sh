@@ -47,7 +47,7 @@ mid360_prepare_livox_config() {
     echo "[错误] 找不到 Livox SDK 配置模板: ${LIVOX_CONFIG_SOURCE}" >&2
     return 1
   fi
-  if ! python3 "${ROS_WS}/render_livox_config.py" \
+  if ! python3 "${LIVOX_CONFIG_RENDERER}" \
       --source "${LIVOX_CONFIG_SOURCE}" \
       --output "${LIVOX_CONFIG_RUNTIME}" \
       --lidar-ip "${LIDAR_IP}" \
