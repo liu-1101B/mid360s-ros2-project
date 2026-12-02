@@ -268,125 +268,210 @@ setInterval(loadLists, 10000);
 loadLists();
 </script>
 
-<!-- ============ 第 2 段：3D 实时点云（失败不影响状态区，错误显示在 3D 面板内） ============ -->
+<!-- ============ 第 2 段：实时点云（3D WebGL，失败自动降级 2D 顶视，纯 Canvas 2D 不依赖 GPU） ============ -->
 <script>
 "use strict";
 (function () {
   var hint = document.getElementById('vizhint');
-  function fail(msg) {
+  var vizEl = document.getElementById('viz');
+  var MAXV = 12000;
+  var mode = null; /* '3d' | '2d' */
+
+  function setHint(msg, cls) {
     hint.textContent = msg;
-    hint.classList.add('err');
+    hint.className = 'hint' + (cls ? ' ' + cls : '');
+    hint.style.display = '';
   }
-  try {
-    if (typeof THREE === 'undefined') { fail('three.js 加载失败（文件缺失或损坏），请硬刷新 (Ctrl+Shift+R)'); return; }
 
-    var vizEl = document.getElementById('viz');
+  /* ---- 共享：点云 WebSocket（帧交给当前渲染模式） ---- */
+  var wsFrames = 0, wsLastFpsT = performance.now(), curPts = 0, wsEverGot = false;
+  var onFrame = null;
+  function connectWS() {
+    var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') +
+                           location.host + '/ws/points');
+    ws.binaryType = 'arraybuffer';
+    ws.onmessage = function (ev) {
+      var arr = new Float32Array(ev.data);
+      curPts = Math.min(arr.length / 3, MAXV);
+      wsFrames++;
+      if (!wsEverGot) {
+        wsEverGot = true;
+        if (mode === '3d') hint.style.display = 'none';
+      }
+      if (onFrame) onFrame(arr, curPts);
+    };
+    ws.onclose = function () { setTimeout(connectWS, 2000); };
+    ws.onerror = function () { try { ws.close(); } catch (e) {} };
+  }
+  setInterval(function () {
+    var now = performance.now();
+    if (now - wsLastFpsT >= 1000) {
+      document.getElementById('v-fps').textContent =
+        Math.round(wsFrames * 1000 / (now - wsLastFpsT));
+      wsFrames = 0; wsLastFpsT = now;
+    }
+    document.getElementById('v-pts').textContent = curPts.toLocaleString();
+  }, 500);
 
-    /* 阶段 1：WebGL 能力探测（在 three 之外先测，拿到具体错误） */
+  /* ================= 3D 路径（任一环节抛错 → 上层降级 2D） ================= */
+  function try3D() {
+    if (typeof THREE === 'undefined') throw new Error('three.js 未加载');
     var probe = document.createElement('canvas');
     var gl = probe.getContext('webgl2') || probe.getContext('webgl') ||
              probe.getContext('experimental-webgl');
-    if (!gl) {
-      fail('WebGL 不可用：浏览器无法创建 GPU 上下文。\n' +
-           'Jetson 上常见原因：Chromium GPU 加速异常。解决：\n' +
-           '① 用 --disable-gpu 启动 Chromium 后访问本页；或\n' +
-           '② 改用 Firefox / 带 SwiftShader 的 Chromium；或\n' +
-           '③ 在 Chromium 地址栏输入 chrome://gpu 查看被禁用的功能。\n' +
-           '（状态区与建图控制不受影响，可正常使用）');
-      return;
-    }
-    var glInfo = gl.getExtension('WEBGL_debug_renderer_info');
-    var gpuName = glInfo ? gl.getParameter(glInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    if (!gl) throw new Error('WebGL 上下文创建失败（GPU 不可用）');
+    var gi = gl.getExtension('WEBGL_debug_renderer_info');
+    var gpuName = gi ? gl.getParameter(gi.UNMASKED_RENDERER_WEBGL)
+                     : (gl.getParameter(gl.RENDERER) || '未知 GPU');
 
-    /* 阶段 2：创建 three.js 渲染器 */
-    var renderer;
+    var renderer = new THREE.WebGLRenderer({ antialias: true,
+                                             powerPreference: 'high-performance' });
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false,
-                                           powerPreference: 'high-performance' });
-    } catch (e2) {
-      fail('WebGL 渲染器创建失败: ' + e2.message + '\n（GPU: ' + gpuName + '）\n' +
-           '建议：--disable-gpu 启动浏览器，或 chrome://gpu 查看状态');
-      return;
-    }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
-    vizEl.appendChild(renderer.domElement);
-
-    var scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a0e16);
-    scene.fog = new THREE.Fog(0x0a0e16, 60, 200);
-
-    var camera = new THREE.PerspectiveCamera(60, vizEl.clientWidth / vizEl.clientHeight, 0.05, 500);
-    camera.position.set(8, 5, 10);
-
-    var controls = new THREE.OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.target.set(0, 0, 0);
-
-    scene.add(new THREE.GridHelper(40, 40, 0x2a3348, 0x1c2333));
-    var axes = new THREE.AxesHelper(3);
-    axes.position.y = 0.01;
-    scene.add(axes);
-
-    var MAXV = 12000;
-    var posAttr = new THREE.BufferAttribute(new Float32Array(MAXV * 3), 3);
-    posAttr.setUsage(THREE.DynamicDrawUsage);
-    var geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', posAttr);
-    var mat = new THREE.PointsMaterial({ color: 0x58a6ff, size: 0.045,
-                                         sizeAttenuation: true, transparent: true, opacity: 0.95 });
-    var points = new THREE.Points(geo, mat);
-    points.frustumCulled = false;
-    scene.add(points);
-
-    var arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), 1.2, 0x2ea043, 0.3, 0.15);
-    scene.add(arrow);
-
-    function onResize() {
-      camera.aspect = vizEl.clientWidth / vizEl.clientHeight;
-      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
       renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
-    }
-    window.addEventListener('resize', onResize);
+      vizEl.appendChild(renderer.domElement);
 
-    /* WebSocket 点云 */
-    var wsFrames = 0, wsLastFpsT = performance.now(), curPts = 0, wsEverGot = false;
-    function connectWS() {
-      var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') +
-                             location.host + '/ws/points');
-      ws.binaryType = 'arraybuffer';
-      ws.onmessage = function (ev) {
-        var arr = new Float32Array(ev.data);
-        var n = arr.length / 3;
-        var m = Math.min(n, MAXV);
-        for (var i = 0; i < m * 3; i++) posAttr.array[i] = arr[i];
-        posAttr.needsUpdate = true;
-        geo.setDrawRange(0, m);
-        curPts = m;
-        wsFrames++;
-        if (!wsEverGot) { wsEverGot = true; hint.style.display = 'none'; }
-      };
-      ws.onclose = function () { setTimeout(connectWS, 2000); };
-      ws.onerror = function () { ws.close(); };
-    }
-    connectWS();
+      var scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x0a0e16);
+      scene.fog = new THREE.Fog(0x0a0e16, 60, 200);
+      var camera = new THREE.PerspectiveCamera(60, vizEl.clientWidth / vizEl.clientHeight,
+                                               0.05, 500);
+      camera.position.set(8, 5, 10);
+      var controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      scene.add(new THREE.GridHelper(40, 40, 0x2a3348, 0x1c2333));
+      var axes = new THREE.AxesHelper(3);
+      axes.position.y = 0.01;
+      scene.add(axes);
+      scene.add(new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0),
+                 new THREE.Vector3(0, 0, 0), 1.2, 0x2ea043, 0.3, 0.15));
 
-    (function renderLoop() {
-      requestAnimationFrame(renderLoop);
-      controls.update();
-      renderer.render(scene, camera);
-      var now = performance.now();
-      if (now - wsLastFpsT >= 1000) {
-        document.getElementById('v-fps').textContent =
-          Math.round(wsFrames * 1000 / (now - wsLastFpsT));
-        wsFrames = 0; wsLastFpsT = now;
+      var posAttr = new THREE.BufferAttribute(new Float32Array(MAXV * 3), 3);
+      posAttr.setUsage(THREE.DynamicDrawUsage);
+      var geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', posAttr);
+      var mat = new THREE.PointsMaterial({ color: 0x58a6ff, size: 0.045,
+                                           sizeAttenuation: true,
+                                           transparent: true, opacity: 0.95 });
+      var points = new THREE.Points(geo, mat);
+      points.frustumCulled = false;
+      scene.add(points);
+
+      function onResize() {
+        camera.aspect = vizEl.clientWidth / vizEl.clientHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
       }
-      document.getElementById('v-pts').textContent = curPts.toLocaleString();
-    })();
-    hint.textContent = '等待雷达数据…';
+      window.addEventListener('resize', onResize);
+
+      (function loop() {
+        requestAnimationFrame(loop);
+        controls.update();
+        renderer.render(scene, camera);
+      })();
+
+      onFrame = function (arr, m) {
+        var c = Math.min(m, MAXV);
+        for (var i = 0; i < c * 3; i++) posAttr.array[i] = arr[i];
+        posAttr.needsUpdate = true;
+        geo.setDrawRange(0, c);
+      };
+      mode = '3d';
+      setHint('3D · ' + gpuName + ' · 等待雷达数据…');
+    } catch (e) {
+      try { renderer.domElement.remove(); renderer.dispose(); } catch (e2) {}
+      throw e;
+    }
+  }
+
+  /* ================= 2D 后备：顶视图（俯视 X-Z 平面，颜色=高度 Y） ================= */
+  function start2D(reason) {
+    mode = '2d';
+    var cv = document.createElement('canvas');
+    cv.style.cssText = 'display:block;cursor:grab;';
+    vizEl.appendChild(cv);
+    var ctx = cv.getContext('2d');
+    var yaw = 0, scale = 1, dragging = false, lastX = 0;
+
+    function resize() {
+      cv.width = vizEl.clientWidth;
+      cv.height = vizEl.clientHeight;
+      scale = Math.min(cv.width, cv.height) / 30;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+    cv.addEventListener('mousedown', function (e) {
+      dragging = true; lastX = e.clientX; cv.style.cursor = 'grabbing';
+    });
+    window.addEventListener('mouseup', function () {
+      dragging = false; cv.style.cursor = 'grab';
+    });
+    window.addEventListener('mousemove', function (e) {
+      if (dragging) { yaw += (e.clientX - lastX) * 0.005; lastX = e.clientX; }
+    });
+    cv.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      scale = Math.max(2, Math.min(400, scale * Math.pow(1.1, -e.deltaY / 100)));
+    }, { passive: false });
+
+    /* 颜色表：低处深蓝 → 高处亮青（按高度 Y 映射） */
+    var palette = [];
+    for (var b = 0; b < 16; b++) {
+      var t = b / 15;
+      palette.push('rgba(' + Math.round(40 + t * 160) + ',' +
+                   Math.round(110 + t * 120) + ',255,' + (0.35 + t * 0.6).toFixed(2) + ')');
+    }
+
+    onFrame = function (arr, m) {
+      var W = cv.width, H = cv.height, cx = W / 2, cy = H / 2;
+      var cos = Math.cos(yaw), sin = Math.sin(yaw);
+      ctx.fillStyle = '#0a0e16';
+      ctx.fillRect(0, 0, W, H);
+      /* 网格：同心圆 + 十字 */
+      ctx.strokeStyle = '#1c2333';
+      ctx.lineWidth = 1;
+      var r;
+      for (r = 5; r <= 20; r += 5) {
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * scale, 0, 6.2832);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(cx - 21 * scale, cy); ctx.lineTo(cx + 21 * scale, cy);
+      ctx.moveTo(cx, cy - 21 * scale); ctx.lineTo(cx, cy + 21 * scale);
+      ctx.stroke();
+      ctx.fillStyle = '#44506a';
+      ctx.font = '11px sans-serif';
+      ctx.fillText('5m', cx + 5 * scale + 3, cy - 3);
+      ctx.fillText('10m', cx + 10 * scale + 3, cy - 3);
+      ctx.fillText('15m', cx + 15 * scale + 3, cy - 3);
+      ctx.fillText('20m', cx + 20 * scale + 3, cy - 3);
+      ctx.fillText('前方', cx + 4, Math.max(12, cy - 21 * scale + 14));
+      /* 点 */
+      var m2 = Math.min(m, MAXV), lastC = '';
+      for (var i = 0; i < m2 * 3; i += 3) {
+        var x = arr[i], y = arr[i + 1], z = arr[i + 2];
+        var rx = x * cos - z * sin, rz = x * sin + z * cos;
+        var px = (cx + rx * scale) | 0, py = (cy - rz * scale) | 0;
+        if (px < 0 || px >= W || py < 0 || py >= H) continue;
+        var tt = (y + 5) / 10;
+        if (tt < 0) tt = 0; else if (tt > 1) tt = 1;
+        var c = palette[(tt * 15) | 0];
+        if (c !== lastC) { ctx.fillStyle = c; lastC = c; }
+        ctx.fillRect(px, py, 2, 2);
+      }
+    };
+    setHint('2D 顶视图 · WebGL 不可用（' + reason + '）· 拖拽旋转 · 滚轮缩放');
+    connectWS();
+  }
+
+  /* ================= 路径选择：先试 3D，任何失败自动降级 2D ================= */
+  try {
+    try3D();
+    connectWS();
   } catch (e) {
-    fail('3D 视图初始化失败: ' + e.message + '\n（状态区不受影响；如为 WebGL 问题，可尝试 chromium://flags 关闭硬件加速后刷新）');
+    start2D(e.message);
   }
 })();
 </script>
