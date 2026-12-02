@@ -14,3 +14,12 @@ mid360_dashboard/venv/
 # 21MB 大地图以压缩形式入库（原始 pcd 保留在本目录）
 ros2_ws/maps/纸杯2_20261110_193439.pcd
 数据样例/m360_测试地点_20261108_132502.pcd
+
+# Machine-local configuration and runtime artifacts
+config/system.local.env
+ros2_ws/install/
+ros2_ws/build/
+ros2_ws/log/
+ros2_ws/lib/__pycache__/
+ros2_ws/lib/*.pyc
+ros2_ws/*.log
