@@ -20,4 +20,8 @@ jobs:
           bash -n ros2_ws/lib/project_env.sh
       - name: Check Python syntax
         run: |
-          python3 -m py_compile             ros2_ws/livox_health_check.py             ros2_ws/livox_pcd_snap.py             mid360_dashboard/server.py
+          python3 -m py_compile \
+            ros2_ws/livox_health_check.py \
+            ros2_ws/write_experiment_metadata.py \
+            ros2_ws/livox_pcd_snap.py \
+            mid360_dashboard/server.py
