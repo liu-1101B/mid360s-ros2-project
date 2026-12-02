@@ -110,6 +110,10 @@
         <div class="row"><span class="k">最近帧点数</span><span class="v" id="st-pts">-</span></div>
         <div class="row"><span class="k">数据帧龄</span><span class="v" id="st-age">-</span></div>
         <div class="row"><span class="k">磁盘剩余</span><span class="v" id="st-disk">-</span></div>
+        <div class="row"><span class="k">系统可用内存</span><span class="v" id="st-mem">-</span></div>
+        <div class="row"><span class="k">FAST-LIO RSS</span><span class="v" id="st-rss">-</span></div>
+        <div class="row"><span class="k">最高温度</span><span class="v" id="st-temp">-</span></div>
+        <div class="row"><span class="k">系统负载（1m）</span><span class="v" id="st-load">-</span></div>
       </div>
 
       <div class="card">
@@ -277,6 +281,14 @@ async function pollStatus() {
     $('st-age').textContent = r.frame_age_s != null ? r.frame_age_s + ' s' : '-';
     setBadge($('st-disk'), s.disk.free_gb >= 8 ? 'ok' : 'warn',
              s.disk.free_gb + ' GB / ' + s.disk.total_gb + ' GB');
+    const resource = s.resources || {};
+    $('st-mem').textContent = resource.memory_available_gb != null
+      ? resource.memory_available_gb + ' / ' + resource.memory_total_gb + ' GB' : '-';
+    $('st-rss').textContent = resource.fastlio_rss_gb != null
+      ? resource.fastlio_rss_gb + ' GB' : '-';
+    $('st-temp').textContent = resource.max_temperature_c != null
+      ? resource.max_temperature_c + ' °C' : '-';
+    $('st-load').textContent = resource.load_1m != null ? resource.load_1m : '-';
 
     const overall = $('overall'), oText = $('overallText');
     if (lOk && s.iface.up && s.driver.process) { overall.className = 'badge ok'; oText.textContent = '雷达数据正常'; }
