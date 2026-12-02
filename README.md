@@ -189,9 +189,8 @@ bag 约 240MB/分钟，54G 盘装不了几条长路线。`start_mapping.sh` 已�
 
 - `config/system.env`：统一雷达 IP、网卡、ROS 发行版、磁盘阈值等默认配置。
 - `ros2_ws/lib/project_env.sh`：从项目目录推导工作区、源码、地图和 bag 路径；机器差异放入被忽略的 `config/system.local.env`。
-- `ros2_ws/render_livox_config.py`：启动驱动前按统一配置生成 Livox SDK 运行时配置，雷达 IP 与主机网卡 IP 不再需要分别修改第三方 JSON。
+- `ros2_ws/render_livox_config.py`：启动驱动前按统一配置生成临时 Livox SDK JSON，将雷达 IP 和主机 IP 注入运行配置，不直接改写仓库模板。
 - `ros2_ws/livox_health_check.py`：同时检查配置指定的点云与 IMU 话题是否真实到达。
-- `ros2_ws/render_livox_config.py`：根据统一配置生成临时 Livox SDK JSON，将雷达 IP 和主机 IP 注入运行配置，不直接改写仓库里的模板文件。
 - `ros2_ws/livox_lidar_daemon.sh`：驱动启动后进行数据级健康检查，发现进程假活时自动重启。
 - `ros2_ws/start_mapping.sh`：启动前检查传感器数据，录制中监控磁盘余量，停止时校验 bag 元数据，并在 bag/地图旁写入实验元数据 JSON。
 - Dashboard 默认仅本机监听；如需局域网访问必须配置访问令牌。文件下载接口采用路径包含校验和文件类型白名单，并显示系统可用内存、FAST-LIO RSS、负载和温度。
