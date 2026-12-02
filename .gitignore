@@ -23,3 +23,6 @@ ros2_ws/log/
 ros2_ws/lib/__pycache__/
 ros2_ws/lib/*.pyc
 ros2_ws/*.log
+
+# Runtime experiment metadata sidecars
+ros2_ws/maps/*.metadata.json
