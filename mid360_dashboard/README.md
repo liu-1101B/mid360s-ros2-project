@@ -101,13 +101,19 @@ journalctl --user -u mid360-dashboard -f
 3. 硬刷新后状态区跳动但 3D 面板红字 → 见 ②
 4. 状态区仍不动 → 看页面最底行小字（未捕获 JS 错误显示处）
 
-### ② 3D 视图初始化失败（状态区正常）
-WebGL 上下文创建失败，Jetson 上 Chromium 硬件 GPU 渲染的常见问题。页面会显示
-具体原因和 GPU 型号，处理办法（按推荐顺序）：
-- `chromium-browser --disable-gpu` 启动浏览器（走 SwiftShader 软件渲染，
-  10fps 点云足够流畅）
+### ② 3D 视图不显示 / WebGL 不可用
+**当前版本已自动降级**：WebGL 任一环节失败（three 缺失 / GPU 上下文 / 渲染器）
+会自动切换到 **2D 顶视图**（Canvas 2D，不依赖 GPU：高度着色点云 + 拖拽旋转 +
+滚轮缩放），状态区与建图控制始终正常。
+Jetson 上 WebGL 失败的根因（2026-12-02 实测）：Xorg 日志
+`(EE) NVIDIA(GPU-1): Failed to initialize the NVIDIA graphics device!`
+导致 Chromium 的 ANGLE 报 `Display::initialize error 12289: Could not create
+the initialization pbuffer`——GPU 进程拿不到可用上下文，snap 版 Chromium 的
+SwiftShader 兜底也不生效。想让 3D 转起来可尝试：
+- `chromium-browser --disable-gpu` 启动（走 SwiftShader 软件渲染）
 - 浏览器地址栏 `chrome://gpu` 查看被禁用的功能
 - 换 Firefox（自带软件 GL 兜底）
+- 重启机器让 NVIDIA X 驱动完整初始化（Xorg.1.log 无 EE 错误时 3D 一般正常）
 
 ### ③ 静态 JS 文件损坏/截断
 **教训**：从不可靠代理/网络下载大文件必须校验——
@@ -121,3 +127,18 @@ SyntaxError，且旧版单 `<script>` 结构使整个页面（含状态轮询）
 平台只是如实反映：`end0` carrier 掉了。重插网线两端即可，链路恢复后
 驱动若处于"僵尸"状态（进程活但无数据，见上层 README FAQ①）：
 `systemctl --user restart livox-lidar`。
+
+### ⑤ 平台"修好了又坏"——本地 git 仓库把工作区还原了
+`mid360_dashboard/` 目录同时是**上层本地 git 仓库**（项目主仓库）的跟踪目录。
+在 `main` 分支改好并部署后，一旦执行 `git checkout <其他分支>` / IDE 还原
+工作区，未提交的修复文件会被**还原成该分支提交里的旧版**（服务不重启，
+但磁盘文件已变）。判断方法：
+```bash
+cd ~/Desktop/MID360S_项目工作文件
+git status mid360_dashboard/     # 有 M 说明磁盘与分支 HEAD 不一致
+git reflog -5                    # 看最近一次 checkout
+```
+**规范**：对 dashboard 的修复应在**当前所在分支提交一次**（或先 commit/stash
+再切分支）；长期方案是把 `mid360_dashboard` 独立成子仓库或忽略掉，
+与 ROS 主仓库解耦。2026-12-02 的修复版已推送到 GitHub 分支
+`mid360-dashboard`，任何情况下都可从该分支恢复全套文件。
