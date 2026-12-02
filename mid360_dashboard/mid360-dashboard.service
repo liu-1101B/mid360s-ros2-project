@@ -1,0 +1,16 @@
+[Unit]
+Description=MID-360S Radar Dashboard (Web visualization platform)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/lab006/ros2_ws
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source /home/lab006/ros2_ws/install/setup.bash && exec /home/lab006/Desktop/MID360S_项目工作文件/mid360_dashboard/venv/bin/python /home/lab006/Desktop/MID360S_项目工作文件/mid360_dashboard/server.py'
+Restart=on-failure
+RestartSec=5
+Environment=HOME=/home/lab006
+Environment=XDG_RUNTIME_DIR=/run/user/1000
+
+[Install]
+WantedBy=default.target

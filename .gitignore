@@ -1,0 +1,16 @@
+# 原始下载包（已解压）
+*.tar.gz
+# 可再生的构建/日志
+ros2_ws/build/
+ros2_ws/log/
+ros2_ws/bags/
+m360src/Livox-SDK2-master/build/
+# 上游 FAST-LIO 自带的演示gif/论文（98MB，在上游仓库 hku-mars/FAST_LIO 有）
+m360src/FAST_LIO-ROS2/doc/
+# Python 虚拟环境/缓存
+mid360_dashboard/venv/
+**/__pycache__/
+*.pyc
+# 21MB 大地图以压缩形式入库（原始 pcd 保留在本目录）
+ros2_ws/maps/纸杯2_20261110_193439.pcd
+数据样例/m360_测试地点_20261108_132502.pcd

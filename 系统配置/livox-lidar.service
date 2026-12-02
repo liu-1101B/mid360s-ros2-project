@@ -1,0 +1,15 @@
+[Unit]
+Description=Livox MID-360S lidar driver (auto-start, auto-restart)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/home/lab006/ros2_ws/livox_lidar_daemon.sh
+Restart=on-failure
+RestartSec=10
+# 开机后给网卡/雷达上电留 30 秒缓冲
+ExecStartPre=/bin/sh -c 'sleep 30'
+
+[Install]
+WantedBy=default.target
