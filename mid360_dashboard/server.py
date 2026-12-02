@@ -24,18 +24,27 @@ from fastapi.staticfiles import StaticFiles
 
 # ---------------------------------------------------------------- 路径
 HOME = Path.home()
-ROS_WS = HOME / "ros2_ws"
-MAPS_DIR = ROS_WS / "maps"
-BAGS_DIR = ROS_WS / "bags"
-START_MAPPING = ROS_WS / "start_mapping.sh"
 BASE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE_DIR.parent
+ROS_WS = Path(os.environ.get("ROS_WS", PROJECT_ROOT / "ros2_ws")).expanduser().resolve()
+MAPS_DIR = Path(os.environ.get("MAPS_DIR", ROS_WS / "maps")).expanduser().resolve()
+BAGS_DIR = Path(os.environ.get("BAGS_DIR", ROS_WS / "bags")).expanduser().resolve()
+START_MAPPING = Path(os.environ.get("START_MAPPING", ROS_WS / "start_mapping.sh")).expanduser().resolve()
 STATIC_DIR = BASE_DIR / "static"
 
-LIDAR_IP = "192.168.1.157"
-LIDAR_PORT = 56666
-LIDAR_IFACE = "end0"
+LIDAR_IP = os.environ.get("LIDAR_IP", "192.168.1.157")
+LIDAR_PORT = int(os.environ.get("LIDAR_PORT", "56666"))
+LIDAR_IFACE = os.environ.get("LIDAR_IFACE", "end0")
+DASHBOARD_HOST = os.environ.get("DASHBOARD_HOST", "127.0.0.1")
+DASHBOARD_TOKEN = os.environ.get("MID360_DASHBOARD_TOKEN", "")
+ROS_DISTRO = os.environ.get("ROS_DISTRO", "jazzy")
+ROS_SETUP = os.environ.get("ROS_SETUP", f"/opt/ros/{ROS_DISTRO}")
+WS_INSTALL = Path(os.environ.get("ROS_INSTALL", ROS_WS / "install")).expanduser().resolve()
 MAPS_DIR.mkdir(parents=True, exist_ok=True)
 BAGS_DIR.mkdir(parents=True, exist_ok=True)
+
+if DASHBOARD_HOST not in {"127.0.0.1", "localhost", "::1"} and not DASHBOARD_TOKEN:
+    raise RuntimeError("Non-local Dashboard binding requires MID360_DASHBOARD_TOKEN")
 
 # ---------------------------------------------------------------- ROS 环境
 # 无论由谁启动（nohup/systemd/手工），都保证本进程带完整 ROS 2 Jazzy 环境。
@@ -44,8 +53,8 @@ BAGS_DIR.mkdir(parents=True, exist_ok=True)
 import sys as _sys
 import shlex as _shlex
 
-_ROS = "/opt/ros/jazzy"
-_WS_INSTALL = "/home/lab006/ros2_ws/install"
+_ROS = ROS_SETUP
+_WS_INSTALL = str(WS_INSTALL)
 # ROS_HOME 统一指向 /tmp 下可写目录（rclpy 写日志用；bag/地图路径由脚本显式指定，不受影响）
 os.environ["ROS_HOME"] = "/tmp/mid360_ros"
 os.makedirs("/tmp/mid360_ros/log", exist_ok=True)
@@ -61,12 +70,23 @@ if "AMENT_PREFIX_PATH" not in os.environ:
 app = FastAPI(title="MID-360S Dashboard")
 
 
+@app.middleware("http")
+async def dashboard_auth(request, call_next):
+    if DASHBOARD_TOKEN and request.url.path.startswith("/api/"):
+        import hmac
+        supplied = request.headers.get("authorization", "")
+        expected = f"Bearer {DASHBOARD_TOKEN}"
+        if not hmac.compare_digest(supplied, expected):
+            return JSONResponse({"detail": "authentication required"}, status_code=401)
+    return await call_next(request)
+
+
 def run_ros(args, timeout=30):
     """在 ROS 环境下执行 CLI 命令，返回 (rc, out)"""
     env = dict(os.environ)
-    env["AMENT_PREFIX_PATH"] = "/opt/ros/jazzy:/home/lab006/ros2_ws/install"
-    env["PYTHONPATH"] = "/opt/ros/jazzy/lib/python3.12/site-packages"
-    env["LD_LIBRARY_PATH"] = "/opt/ros/jazzy/lib"
+    env["AMENT_PREFIX_PATH"] = f"{_ROS}:{_WS_INSTALL}"
+    env["PYTHONPATH"] = f"{_ROS}/lib/python3.12/site-packages"
+    env["LD_LIBRARY_PATH"] = f"{_ROS}/lib"
     env["ROS_HOME"] = "/tmp/mid360_ros"
     env["XDG_RUNTIME_DIR"] = f"/run/user/{os.getuid()}"
     os.makedirs("/tmp/mid360_ros/log", exist_ok=True)
@@ -79,7 +99,8 @@ def run_ros(args, timeout=30):
 
 
 # ---------------------------------------------------------------- 状态采集
-def iface_state(iface="end0"):
+def iface_state(iface=None):
+    iface = iface or LIDAR_IFACE
     try:
         with open(f"/sys/class/net/{iface}/carrier") as f:
             up = f.read().strip() == "1"
@@ -126,7 +147,8 @@ def driver_service_state():
         return "unknown"
 
 
-def disk_info(path="/home"):
+def disk_info(path=None):
+    path = path or str(ROS_WS)
     try:
         st = os.statvfs(path)
         return {"total_gb": round(st.f_blocks * st.f_frsize / 2**30, 1),
@@ -444,27 +466,40 @@ def api_bags():
 
 @app.get("/api/download/{kind}/{name:path}")
 def api_download(kind: str, name: str):
-    base = MAPS_DIR if kind == "maps" else BAGS_DIR
+    if kind not in {"maps", "bags"} or not name:
+        return JSONResponse({"error": "not found"}, 404)
+    base = (MAPS_DIR if kind == "maps" else BAGS_DIR).resolve()
     p = (base / name).resolve()
-    if not str(p).startswith(str(base.resolve())):
+    if p == base or not p.is_relative_to(base):
         return JSONResponse({"error": "path traversal"}, 403)
-    if p.is_dir():
+    if kind == "maps" and (not p.is_file() or p.suffix.lower() != ".pcd"):
+        return JSONResponse({"error": "not found"}, 404)
+    if p.is_dir() and kind == "bags":
         zip_path = base / (p.name + ".zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
-            for root, _, files in os.walk(p):
+            for root, dirs, files in os.walk(p, followlinks=False):
+                dirs[:] = [d for d in dirs if not (Path(root) / d).is_symlink()]
                 for fn in files:
-                    fp = os.path.join(root, fn)
-                    z.write(fp, os.path.relpath(fp, p))
+                    fp = Path(root) / fn
+                    if fp.is_symlink() or not fp.resolve().is_relative_to(p):
+                        continue
+                    z.write(fp, fp.relative_to(p))
         return FileResponse(zip_path, media_type="application/zip",
                             filename=p.name + ".zip")
-    if p.is_file():
-        return FileResponse(p, filename=p.name)
+    if p.is_file() and kind == "bags":
+        return JSONResponse({"error": "bag download requires a bag directory"}, 400)
     return JSONResponse({"error": "not found"}, 404)
 
 
 # ---------------------------------------------------------------- WebSocket 点云
 @app.websocket("/ws/points")
 async def ws_points(ws: WebSocket):
+    if DASHBOARD_TOKEN:
+        import hmac
+        supplied = ws.query_params.get("token", "")
+        if not hmac.compare_digest(supplied, DASHBOARD_TOKEN):
+            await ws.close(code=1008)
+            return
     await ws.accept()
     last_seq = 0
     try:
@@ -493,4 +528,4 @@ def index():
 if __name__ == "__main__":
     import uvicorn
     bridge.start()
-    uvicorn.run(app, host="0.0.0.0", port=8082, log_level="warning")
+    uvicorn.run(app, host=DASHBOARD_HOST, port=8082, log_level="warning")
