@@ -43,7 +43,7 @@ DISK_MIN_FREE_GB = int(os.environ.get("DISK_MIN_FREE_GB", "8"))
 DASHBOARD_HOST = os.environ.get("DASHBOARD_HOST", "127.0.0.1")
 DASHBOARD_TOKEN = os.environ.get("MID360_DASHBOARD_TOKEN", "")
 ROS_DISTRO = os.environ.get("ROS_DISTRO", "jazzy")
-ROS_SETUP = os.environ.get("ROS_SETUP", f"/opt/ros/{ROS_DISTRO}")
+ROS_SETUP = os.environ.get("ROS_SETUP", f"/opt/ros/{ROS_DISTRO}/setup.bash")
 WS_INSTALL = Path(os.environ.get("ROS_INSTALL", ROS_WS / "install")).expanduser().resolve()
 MAPS_DIR.mkdir(parents=True, exist_ok=True)
 BAGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -58,7 +58,7 @@ if DASHBOARD_HOST not in {"127.0.0.1", "localhost", "::1"} and not DASHBOARD_TOK
 import sys as _sys
 import shlex as _shlex
 
-_ROS = ROS_SETUP
+_ROS = str(Path(ROS_SETUP).expanduser().resolve().parent)
 _WS_INSTALL = str(WS_INSTALL)
 # ROS_HOME 统一指向 /tmp 下可写目录（rclpy 写日志用；bag/地图路径由脚本显式指定，不受影响）
 os.environ["ROS_HOME"] = "/tmp/mid360_ros"
@@ -462,7 +462,7 @@ def api_status():
         "driver": {"service": driver_service_state(),
                    "process": len(proc_running(["livox_ros_driver2_node"])) > 0},
         "rates": rates,
-        "disk": disk_info(),
+        "disk": disk_info(str(BAGS_DIR)),
         "resources": resource_info(),
         "mapping": mapctl.status(),
     }
