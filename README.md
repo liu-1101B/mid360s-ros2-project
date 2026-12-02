@@ -113,11 +113,19 @@ cd ~/ros2_ws && colcon build --symlink-install
   - 建图控制：填标签 → "开始建图"（后台调 `start_mapping.sh`）→
     "停止存图"（SIGINT → 自动存 PCD + bag 进 maps/、bags/）
   - 地图库 / Bag 列表：查看与一键下载（目录自动打 zip）
-- **服务管理**：
+- **首次安装与服务管理**：
   ```bash
-  systemctl --user status|restart|stop mid360-dashboard   # 已 enable，开机自启
-  journalctl --user -u mid360-dashboard -f                # 看日志
+  cd ~/Desktop/MID360S_项目工作文件
+  python3 -m venv --system-site-packages mid360_dashboard/venv
+  mid360_dashboard/venv/bin/pip install fastapi uvicorn
+  cp mid360_dashboard/mid360-dashboard.service ~/.config/systemd/user/
+  systemctl --user daemon-reload
+  systemctl --user enable --now mid360-dashboard
+  systemctl --user status mid360-dashboard
+  journalctl --user -u mid360-dashboard -f
   ```
+  如果项目不在 `~/Desktop/MID360S_项目工作文件`，请同步修改两个 service 文件中的
+  `MID360_PROJECT_ROOT`、`ROS_WS` 和 `ROS_INSTALL`。
 - **架构**：FastAPI + uvicorn（`mid360_dashboard/venv`，`--system-site-packages`
   复用系统 ROS 包）；后端内嵌 rclpy 桥接线程（lidar/IMU 分线程统计频率，
   避免重回调饿死 IMU）；前端零外网依赖（three.min.js 0.149 + OrbitControls
