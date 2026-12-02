@@ -10,6 +10,9 @@
 ```
 MID360S_项目工作文件/
 ├── README.md               ← 本文件（含部署说明）
+├── THIRD_PARTY_NOTICES.md   ← 第三方许可证据与待核查事项
+├── config/
+│   └── system.env          ← 统一运行配置（机器私有覆盖放 system.local.env）
 ├── m360src/                全部第三方源码（已打补丁，可直接编译）
 │   ├── livox_ros_driver2-master/   雷达 ROS2 驱动（CMakeLists 已修）
 │   ├── Livox-SDK2-master/          Livox C SDK
@@ -20,9 +23,13 @@ MID360S_项目工作文件/
 ├── ros2_ws/                colcon 工作区（含已编译的 install/，同架构可直接用）
 │   ├── src/                软链 → ../m360src/（已修正为相对路径，整包可搬）
 │   ├── install/            编译产物（fast_lio + livox_ros_driver2）
+│   ├── lib/project_env.sh  统一路径、配置与 ROS 环境
 │   ├── start_mapping.sh    ★ 边走边采集一键脚本（建图+bag，Ctrl+C 存图）
 │   ├── start_livox.sh      驱动一键启动
-│   ├── livox_lidar_daemon.sh  驱动守护脚本（开机自启服务调用）
+│   ├── livox_lidar_daemon.sh  数据级健康检查与自动恢复
+│   ├── livox_health_check.py  点云/IMU 实际数据探测
+│   ├── render_livox_config.py  根据统一配置生成 Livox 运行配置
+│   ├── write_experiment_metadata.py  写入实验元数据
 │   ├── livox_pcd_snap.py   单帧/多帧 PCD 抓取工具
 │   ├── maps/               已产出的 SLAM 地图（路线一/纸杯×2/test）
 │   ├── bags/               （已清空）
@@ -32,6 +39,8 @@ MID360S_项目工作文件/
 │   └── nm_连接参数.txt     end0 网口持久 IP 配置（192.168.1.50/24 → 雷达 .157）
 ├── mid360_dashboard/       ★ 雷达可视化 Web 平台（2026-12-02 新增）
 │   ├── server.py           FastAPI 后端（状态API + 建图控制 + WebSocket 点云）
+│   ├── path_security.py    下载路径安全校验
+│   ├── tests/              路径穿越与下载边界回归测试
 │   ├── static/             前端单页（index.html + three.js + OrbitControls，本地化离线可用）
 │   ├── venv/               Python 虚拟环境（fastapi/uvicorn，继承系统 ROS 包）
 │   └── mid360-dashboard.service  systemd 用户服务模板（已装到 ~/.config/systemd/user/）
