@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>MID-360S 雷达可视化平台</title>
-<script src="/static/three.min.js"></script>
-<script src="/static/OrbitControls.js"></script>
+<script src="/static/three.min.js?v=20261202b"></script>
+<script src="/static/OrbitControls.js?v=20261202b"></script>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b27; --panel2: #1c2333; --border: #2a3348;
@@ -52,7 +52,9 @@
   #viz .ovl.br { bottom: 10px; right: 12px; }
   .ovl b { color: var(--text); font-variant-numeric: tabular-nums; }
   #viz .hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%,-50%);
-               color: var(--dim); font-size: 13px; text-align: center; pointer-events: none; }
+               color: var(--dim); font-size: 13px; text-align: center; pointer-events: none;
+               max-width: 80%; }
+  #viz .hint.err { color: var(--err); font-size: 12px; }
 
   /* 建图控制 */
   .mapctl { display: flex; gap: 8px; margin-bottom: 10px; }
@@ -66,8 +68,6 @@
   .btn-go:not(:disabled):hover { background: #388bfd; }
   .btn-stop { background: var(--err); color: #fff; }
   .btn-stop:not(:disabled):hover { background: #ff6e66; }
-  .btn-ghost { background: var(--panel2); color: var(--text); border: 1px solid var(--border); }
-  .btn-ghost:hover { border-color: var(--acc); }
   .mapstate { font-size: 13px; color: var(--dim); margin-bottom: 8px; }
   .mapstate b { color: var(--text); }
   #maplog { background: #0a0e16; border: 1px solid var(--border); border-radius: 8px;
@@ -144,115 +144,42 @@
       <div id="viz">
         <div class="ovl tl">实时点云 · 每帧 <b id="v-pts">0</b> 点 · 渲染 <b id="v-fps">0</b> fps</div>
         <div class="ovl br">拖拽旋转 · 滚轮缩放 · 右键平移</div>
-        <div class="hint" id="vizhint">等待雷达数据…</div>
+        <div class="hint" id="vizhint">正在初始化 3D 视图…</div>
       </div>
     </div>
   </div>
-  <div class="foot">MID-360S Dashboard · 数据源 /livox/lidar (10Hz × ~2万点) + /livox/imu (200Hz)</div>
+  <div class="foot">MID-360S Dashboard · 数据源 /livox/lidar (10Hz × ~2万点) + /livox/imu (200Hz)
+    · <span id="dbg" style="color:#8b98ab"></span></div>
 </div>
 
+<!-- ============ 第 1 段：状态轮询 + 建图控制 + 列表（不依赖 three.js，永远独立运行） ============ -->
 <script>
 "use strict";
-/* ================= three.js 场景 ================= */
-const vizEl = document.getElementById('viz');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
-vizEl.appendChild(renderer.domElement);
+/* 页面内错误显示：任何未捕获错误都显示在页脚，便于诊断 */
+window.addEventListener('error', function (e) {
+  var el = document.getElementById('dbg');
+  if (el) el.textContent = '页面错误: ' + e.message + (e.filename ? ' @ ' + e.filename.split('/').pop() : '');
+});
+window.addEventListener('unhandledrejection', function (e) {
+  var el = document.getElementById('dbg');
+  if (el) el.textContent = '页面错误: ' + (e.reason && e.reason.message ? e.reason.message : e.reason);
+});
 
-const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x0a0e16);
-scene.fog = new THREE.Fog(0x0a0e16, 60, 200);
-
-const camera = new THREE.PerspectiveCamera(60, vizEl.clientWidth / vizEl.clientHeight, 0.05, 500);
-camera.position.set(8, 5, 10);
-
-const controls = new THREE.OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-controls.dampingFactor = 0.08;
-controls.target.set(0, 0, 0);
-
-scene.add(new THREE.GridHelper(40, 40, 0x2a3348, 0x1c2333));
-const axes = new THREE.AxesHelper(3);
-axes.position.y = 0.01;
-scene.add(axes);
-
-/* 点云 */
-const MAXV = 12000;
-const posAttr = new THREE.BufferAttribute(new Float32Array(MAXV * 3), 3);
-posAttr.setUsage(THREE.DynamicDrawUsage);
-const geo = new THREE.BufferGeometry();
-geo.setAttribute('position', posAttr);
-const mat = new THREE.PointsMaterial({ color: 0x58a6ff, size: 0.045,
-                                       sizeAttenuation: true, transparent: true, opacity: 0.95 });
-const points = new THREE.Points(geo, mat);
-points.frustumCulled = false;
-scene.add(points);
-
-/* 机体坐标参考箭头 */
-const arrow = new THREE.ArrowHelper(new THREE.Vector3(1,0,0), new THREE.Vector3(0,0,0), 1.2, 0x2ea043, 0.3, 0.15);
-scene.add(arrow);
-
-function onResize() {
-  camera.aspect = vizEl.clientWidth / vizEl.clientHeight;
-  camera.updateProjectionMatrix();
-  renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
-}
-window.addEventListener('resize', onResize);
-
-/* ================= WebSocket 点云 ================= */
-let wsFrames = 0, wsLastFpsT = performance.now(), curPts = 0, wsEverGot = false;
-function connectWS() {
-  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/points');
-  ws.binaryType = 'arraybuffer';
-  ws.onmessage = (ev) => {
-    const arr = new Float32Array(ev.data);
-    const n = arr.length / 3;
-    const m = Math.min(n, MAXV);
-    const dst = posAttr.array;
-    for (let i = 0; i < m * 3; i++) dst[i] = arr[i];
-    posAttr.needsUpdate = true;
-    geo.setDrawRange(0, m);
-    curPts = m;
-    wsFrames++;
-    if (!wsEverGot) { wsEverGot = true; document.getElementById('vizhint').style.display = 'none'; }
-  };
-  ws.onclose = () => setTimeout(connectWS, 2000);
-  ws.onerror = () => ws.close();
-}
-connectWS();
-
-(function renderLoop() {
-  requestAnimationFrame(renderLoop);
-  controls.update();
-  renderer.render(scene, camera);
-  const now = performance.now();
-  if (now - wsLastFpsT >= 1000) {
-    document.getElementById('v-fps').textContent = Math.round(wsFrames * 1000 / (now - wsLastFpsT));
-    wsFrames = 0; wsLastFpsT = now;
-  }
-  document.getElementById('v-pts').textContent = curPts.toLocaleString();
-})();
-
-/* ================= 状态轮询 ================= */
-const $ = id => document.getElementById(id);
+var $ = function (id) { return document.getElementById(id); };
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
 function setBadge(el, cls, text) { el.className = 'v ' + cls; el.textContent = text; }
-
-async function fetchJSON(url, opts) {
-  const r = await fetch(url, opts);
-  return r.json();
-}
+function fetchJSON(url, opts) { return fetch(url, opts).then(function (r) { return r.json(); }); }
 
 async function pollStatus() {
   try {
-    const s = await fetchJSON('/api/status');
-    const ifOk = s.iface.up;
-    setBadge($('st-iface'), ifOk ? 'ok' : 'err', ifOk ? `UP · ${s.iface.speed}M` : 'DOWN');
+    var s = await fetchJSON('/api/status');
+    var ifOk = s.iface.up;
+    setBadge($('st-iface'), ifOk ? 'ok' : 'err', ifOk ? 'UP · ' + s.iface.speed + 'M' : 'DOWN');
     $('st-ip').textContent = s.iface.ip || '-';
     setBadge($('st-svc'), s.driver.service === 'active' ? 'ok' : 'err', s.driver.service);
     setBadge($('st-proc'), s.driver.process ? 'ok' : 'err', s.driver.process ? '运行中' : '未运行');
-    const r = s.rates;
-    const lOk = r.monitor && r.lidar_hz > 1;
+    var r = s.rates;
+    var lOk = r.monitor && r.lidar_hz > 1;
     setBadge($('st-lhz'), lOk ? 'ok' : 'err', lOk ? r.lidar_hz + ' Hz' : (r.monitor ? '无数据' : '监控未就绪'));
     setBadge($('st-ihz'), r.monitor ? (r.imu_hz > 1 ? 'ok' : 'err') : 'warn',
              r.monitor ? r.imu_hz + ' Hz' : '-');
@@ -261,27 +188,27 @@ async function pollStatus() {
     setBadge($('st-disk'), s.disk.free_gb >= 8 ? 'ok' : 'warn',
              s.disk.free_gb + ' GB / ' + s.disk.total_gb + ' GB');
 
-    const overall = $('overall'), oText = $('overallText');
+    var overall = $('overall'), oText = $('overallText');
     if (lOk && s.iface.up && s.driver.process) { overall.className = 'badge ok'; oText.textContent = '雷达数据正常'; }
     else if (s.iface.up) { overall.className = 'badge warn'; oText.textContent = '链路通 · 数据异常'; }
     else { overall.className = 'badge err'; oText.textContent = '雷达链路断开'; }
 
-    /* 建图状态 */
-    const m = s.mapping;
+    var m = s.mapping;
     $('btnStart').disabled = m.state === 'running';
     $('btnStop').disabled = m.state !== 'running';
     if (m.state === 'running') {
-      const min = Math.floor(m.elapsed / 60), sec = Math.floor(m.elapsed % 60);
-      $('mapstate').innerHTML = `状态：<b style="color:var(--ok)">建图中</b>（${min}分${String(sec).padStart(2,'0')}秒）· 标签 <b>${m.tag}</b>`;
+      var min = Math.floor(m.elapsed / 60), sec = Math.floor(m.elapsed % 60);
+      $('mapstate').innerHTML = '状态：<b style="color:var(--ok)">建图中</b>（' + min + '分' +
+        String(sec).padStart(2, '0') + '秒）· 标签 <b>' + esc(m.tag) + '</b>';
     } else if (m.state === 'stopped' && m.last) {
-      $('mapstate').innerHTML = `上次：<b>${m.last.tag}</b> · ${m.last.finished || ''} · 地图 ${m.last.map_file ? esc(m.last.map_file.split('/').pop()) : '(未保存)'}`;
+      $('mapstate').innerHTML = '上次：<b>' + esc(m.last.tag) + '</b> · ' + (m.last.finished || '') +
+        ' · 地图 ' + (m.last.map_file ? esc(m.last.map_file.split('/').pop()) : '(未保存)');
     } else {
       $('mapstate').innerHTML = '当前：<b>空闲</b> · 填写标签后点"开始建图"';
     }
     $('clock').textContent = s.time;
   } catch (e) {
-    $('overall').className = 'badge err';
-    $('overallText').textContent = '后端连接失败';
+    var o = $('overall'); o.className = 'badge err'; $('overallText').textContent = '后端连接失败';
   }
 }
 setInterval(pollStatus, 1500);
@@ -289,9 +216,9 @@ pollStatus();
 
 async function pollLog() {
   try {
-    const d = await fetchJSON('/api/mapping/log');
-    const el = $('maplog');
-    const txt = d.lines.join('\n');
+    var d = await fetchJSON('/api/mapping/log');
+    var el = $('maplog');
+    var txt = d.lines.join('\n');
     if (el.dataset.txt !== txt) {
       el.textContent = txt;
       el.dataset.txt = txt;
@@ -300,42 +227,168 @@ async function pollLog() {
   } catch (e) {}
 }
 setInterval(pollLog, 2000);
+pollLog();
 
-/* ================= 建图按钮 ================= */
-$('btnStart').onclick = async () => {
-  const tag = $('maptag').value.trim() || 'map';
+$('btnStart').onclick = async function () {
+  var tag = $('maptag').value.trim() || 'map';
   $('btnStart').disabled = true;
-  const r = await fetchJSON('/api/mapping/start', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ tag })
-  });
-  alert(r.msg);
+  try {
+    var r = await fetchJSON('/api/mapping/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tag: tag })
+    });
+    alert(r.msg);
+  } catch (e) { alert('请求失败: ' + e); }
   pollStatus();
 };
-$('btnStop').onclick = async () => {
+$('btnStop').onclick = async function () {
   if (!confirm('停止建图并保存地图？（脚本需要几秒保存 PCD + bag）')) return;
-  const r = await fetchJSON('/api/mapping/stop', { method: 'POST' });
-  alert(r.msg);
+  try {
+    var r = await fetchJSON('/api/mapping/stop', { method: 'POST' });
+    alert(r.msg);
+  } catch (e) { alert('请求失败: ' + e); }
   pollStatus(); pollLog();
 };
 
-/* ================= 地图 / bag 列表 ================= */
 async function loadLists() {
   try {
-    const [m, b] = await Promise.all([fetchJSON('/api/maps'), fetchJSON('/api/bags')]);
-    $('mapsBody').innerHTML = m.maps.length ? m.maps.map(x =>
-      `<tr><td>${esc(x.name)}</td><td>${x.size_mb} MB</td><td>${x.mtime}</td>
-       <td><a href="/api/download/maps/${encodeURIComponent(x.name)}">下载</a></td></tr>`).join('')
-      : '<tr><td colspan="4" class="empty">暂无地图</td></tr>';
-    $('bagsBody').innerHTML = b.bags.length ? b.bags.map(x =>
-      `<tr><td>${esc(x.name)}</td><td>${x.size_mb} MB</td><td>${x.files}</td>
-       <td><a href="/api/download/bags/${encodeURIComponent(x.name)}">下载</a></td></tr>`).join('')
-      : '<tr><td colspan="4" class="empty">暂无 bag</td></tr>';
+    var res = await Promise.all([fetchJSON('/api/maps'), fetchJSON('/api/bags')]);
+    var m = res[0], b = res[1];
+    $('mapsBody').innerHTML = m.maps.length ? m.maps.map(function (x) {
+      return '<tr><td>' + esc(x.name) + '</td><td>' + x.size_mb + ' MB</td><td>' + x.mtime +
+        '</td><td><a href="/api/download/maps/' + encodeURIComponent(x.name) + '">下载</a></td></tr>';
+    }).join('') : '<tr><td colspan="4" class="empty">暂无地图</td></tr>';
+    $('bagsBody').innerHTML = b.bags.length ? b.bags.map(function (x) {
+      return '<tr><td>' + esc(x.name) + '</td><td>' + x.size_mb + ' MB</td><td>' + x.files +
+        '</td><td><a href="/api/download/bags/' + encodeURIComponent(x.name) + '">下载</a></td></tr>';
+    }).join('') : '<tr><td colspan="4" class="empty">暂无 bag</td></tr>';
   } catch (e) {}
 }
-function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
 setInterval(loadLists, 10000);
 loadLists();
+</script>
+
+<!-- ============ 第 2 段：3D 实时点云（失败不影响状态区，错误显示在 3D 面板内） ============ -->
+<script>
+"use strict";
+(function () {
+  var hint = document.getElementById('vizhint');
+  function fail(msg) {
+    hint.textContent = msg;
+    hint.classList.add('err');
+  }
+  try {
+    if (typeof THREE === 'undefined') { fail('three.js 加载失败（文件缺失或损坏），请硬刷新 (Ctrl+Shift+R)'); return; }
+
+    var vizEl = document.getElementById('viz');
+
+    /* 阶段 1：WebGL 能力探测（在 three 之外先测，拿到具体错误） */
+    var probe = document.createElement('canvas');
+    var gl = probe.getContext('webgl2') || probe.getContext('webgl') ||
+             probe.getContext('experimental-webgl');
+    if (!gl) {
+      fail('WebGL 不可用：浏览器无法创建 GPU 上下文。\n' +
+           'Jetson 上常见原因：Chromium GPU 加速异常。解决：\n' +
+           '① 用 --disable-gpu 启动 Chromium 后访问本页；或\n' +
+           '② 改用 Firefox / 带 SwiftShader 的 Chromium；或\n' +
+           '③ 在 Chromium 地址栏输入 chrome://gpu 查看被禁用的功能。\n' +
+           '（状态区与建图控制不受影响，可正常使用）');
+      return;
+    }
+    var glInfo = gl.getExtension('WEBGL_debug_renderer_info');
+    var gpuName = glInfo ? gl.getParameter(glInfo.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+
+    /* 阶段 2：创建 three.js 渲染器 */
+    var renderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false,
+                                           powerPreference: 'high-performance' });
+    } catch (e2) {
+      fail('WebGL 渲染器创建失败: ' + e2.message + '\n（GPU: ' + gpuName + '）\n' +
+           '建议：--disable-gpu 启动浏览器，或 chrome://gpu 查看状态');
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
+    vizEl.appendChild(renderer.domElement);
+
+    var scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x0a0e16);
+    scene.fog = new THREE.Fog(0x0a0e16, 60, 200);
+
+    var camera = new THREE.PerspectiveCamera(60, vizEl.clientWidth / vizEl.clientHeight, 0.05, 500);
+    camera.position.set(8, 5, 10);
+
+    var controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 0, 0);
+
+    scene.add(new THREE.GridHelper(40, 40, 0x2a3348, 0x1c2333));
+    var axes = new THREE.AxesHelper(3);
+    axes.position.y = 0.01;
+    scene.add(axes);
+
+    var MAXV = 12000;
+    var posAttr = new THREE.BufferAttribute(new Float32Array(MAXV * 3), 3);
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    var geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', posAttr);
+    var mat = new THREE.PointsMaterial({ color: 0x58a6ff, size: 0.045,
+                                         sizeAttenuation: true, transparent: true, opacity: 0.95 });
+    var points = new THREE.Points(geo, mat);
+    points.frustumCulled = false;
+    scene.add(points);
+
+    var arrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 0), 1.2, 0x2ea043, 0.3, 0.15);
+    scene.add(arrow);
+
+    function onResize() {
+      camera.aspect = vizEl.clientWidth / vizEl.clientHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(vizEl.clientWidth, vizEl.clientHeight);
+    }
+    window.addEventListener('resize', onResize);
+
+    /* WebSocket 点云 */
+    var wsFrames = 0, wsLastFpsT = performance.now(), curPts = 0, wsEverGot = false;
+    function connectWS() {
+      var ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') +
+                             location.host + '/ws/points');
+      ws.binaryType = 'arraybuffer';
+      ws.onmessage = function (ev) {
+        var arr = new Float32Array(ev.data);
+        var n = arr.length / 3;
+        var m = Math.min(n, MAXV);
+        for (var i = 0; i < m * 3; i++) posAttr.array[i] = arr[i];
+        posAttr.needsUpdate = true;
+        geo.setDrawRange(0, m);
+        curPts = m;
+        wsFrames++;
+        if (!wsEverGot) { wsEverGot = true; hint.style.display = 'none'; }
+      };
+      ws.onclose = function () { setTimeout(connectWS, 2000); };
+      ws.onerror = function () { ws.close(); };
+    }
+    connectWS();
+
+    (function renderLoop() {
+      requestAnimationFrame(renderLoop);
+      controls.update();
+      renderer.render(scene, camera);
+      var now = performance.now();
+      if (now - wsLastFpsT >= 1000) {
+        document.getElementById('v-fps').textContent =
+          Math.round(wsFrames * 1000 / (now - wsLastFpsT));
+        wsFrames = 0; wsLastFpsT = now;
+      }
+      document.getElementById('v-pts').textContent = curPts.toLocaleString();
+    })();
+    hint.textContent = '等待雷达数据…';
+  } catch (e) {
+    fail('3D 视图初始化失败: ' + e.message + '\n（状态区不受影响；如为 WebGL 问题，可尝试 chromium://flags 关闭硬件加速后刷新）');
+  }
+})();
 </script>
 </body>
 </html>

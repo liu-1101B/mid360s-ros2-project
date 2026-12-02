@@ -481,12 +481,23 @@ async def ws_points(ws: WebSocket):
 
 
 # ---------------------------------------------------------------- 静态
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+class NoCacheStaticFiles(StaticFiles):
+    """禁止浏览器缓存静态文件（开发/部署机单页应用，避免旧版 JS 滞留）"""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        return response
+
+
+app.mount("/static", NoCacheStaticFiles(directory=str(STATIC_DIR)), name="static")
 
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+    r = HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+    r.headers["Cache-Control"] = "no-store"
+    return r
 
 
 # ---------------------------------------------------------------- 启动
