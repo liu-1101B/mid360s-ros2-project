@@ -35,6 +35,8 @@ START_MAPPING = Path(os.environ.get("START_MAPPING", ROS_WS / "start_mapping.sh"
 STATIC_DIR = BASE_DIR / "static"
 
 LIDAR_IP = os.environ.get("LIDAR_IP", "192.168.1.157")
+LIDAR_TOPIC = os.environ.get("LIDAR_TOPIC", "/livox/lidar")
+IMU_TOPIC = os.environ.get("IMU_TOPIC", "/livox/imu")
 LIDAR_PORT = int(os.environ.get("LIDAR_PORT", "56666"))
 LIDAR_IFACE = os.environ.get("LIDAR_IFACE", "end0")
 DISK_MIN_FREE_GB = int(os.environ.get("DISK_MIN_FREE_GB", "8"))
@@ -279,7 +281,7 @@ class RosBridge:
                     self._buf = bytearray(data)
                     self._seq += 1
 
-            lidar_node.create_subscription(CustomMsg, "/livox/lidar", on_lidar, 10)
+            lidar_node.create_subscription(CustomMsg, LIDAR_TOPIC, on_lidar, 10)
             ex_l = SingleThreadedExecutor()
             ex_l.add_node(lidar_node)
 
@@ -296,7 +298,7 @@ class RosBridge:
                 with lock:
                     stats["imu_n"] += 1
 
-            imu_node.create_subscription(Imu, "/livox/imu", on_imu, 100)
+            imu_node.create_subscription(Imu, IMU_TOPIC, on_imu, 100)
             ex_i = SingleThreadedExecutor()
             ex_i.add_node(imu_node)
             self.ready = True
@@ -368,7 +370,7 @@ class MappingController:
         if not START_MAPPING.exists():
             return False, f"找不到 {START_MAPPING}"
         rc, out = run_ros(["ros2", "topic", "list"], timeout=25)
-        if rc != 0 or "/livox/lidar" not in out:
+        if rc != 0 or LIDAR_TOPIC not in out:
             return False, "未发现 /livox/lidar 话题，请确认雷达驱动在跑"
         free_gb = disk_info()["free_gb"]
         if free_gb < DISK_MIN_FREE_GB:
