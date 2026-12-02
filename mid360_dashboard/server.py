@@ -31,6 +31,29 @@ except ImportError:  # direct execution: python mid360_dashboard/server.py
 HOME = Path.home()
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
+
+
+def load_project_env_file(path):
+    """Load simple KEY=VALUE config lines without overriding process env."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key, value = stripped.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if key and value:
+            os.environ.setdefault(key, value)
+
+
+# Manual launches get the same local-over-default precedence as the shell scripts.
+load_project_env_file(PROJECT_ROOT / "config/system.local.env")
+load_project_env_file(PROJECT_ROOT / "config/system.env")
+
 ROS_WS = Path(os.environ.get("ROS_WS", PROJECT_ROOT / "ros2_ws")).expanduser().resolve()
 MAPS_DIR = Path(os.environ.get("MAPS_DIR", ROS_WS / "maps")).expanduser().resolve()
 BAGS_DIR = Path(os.environ.get("BAGS_DIR", ROS_WS / "bags")).expanduser().resolve()
