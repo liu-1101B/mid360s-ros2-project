@@ -42,32 +42,44 @@ MID360S_项目工作文件/
 
 ### 前提
 - Ubuntu 24.04 aarch64 + ROS 2 Jazzy（`sudo apt install ros-jazzy-desktop` 级别）
-- 目标用户名建议仍是 `lab006`（脚本里有 `/home/lab006/...` 绝对路径，
-  换用户需全局替换；`sed -i 's|/home/lab006|/home/你的用户|g'` 脚本内即可）
+- 项目目录建议整体放在 `~/Desktop/MID360S_项目工作文件`，也可以放在其他位置；
+  若目录不同，只需在 systemd 服务文件中修改 `MID360_PROJECT_ROOT`，不再需要改源码中的用户绝对路径。
 - 硬件：雷达 + PoE 注入器 + 网线（雷达 192.168.1.157 固定 IP）
 
 ### 步骤
 ```bash
-# 1. 把整个包拷到目标机，放进 ~ 下（保持 m360src 与 ros2_ws 同级）
-cp -a MID360S_项目工作文件/{m360src,ros2_ws} ~/
+# 1. 整个项目目录一起复制，不能只复制 m360src 和 ros2_ws
+mkdir -p ~/Desktop
+cp -a MID360S_项目工作文件 ~/Desktop/
 
-# 2. 网口持久 IP（雷达口，例 end0）
+# 2. 统一配置（按实际网卡/IP修改 config/system.local.env）
+cd ~/Desktop/MID360S_项目工作文件
+cp config/system.env config/system.local.env
+# 编辑 system.local.env；默认值已匹配本项目当前雷达环境
+
+# 3. 网口持久 IP（雷达口，例 end0）
 nmcli connection add type ethernet ifname end0 con-name livox-lidar \
   ipv4.method manual ipv4.addresses 192.168.1.50/24 connection.autoconnect yes
 nmcli connection up livox-lidar
 
-# 3. 开机自启驱动
-cp 系统配置/livox-lidar.service ~/.config/systemd/user/
+# 4. 首次部署或更换平台时编译工作区
+cd ~/Desktop/MID360S_项目工作文件/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --symlink-install
+
+# 5. 开机自启驱动
+mkdir -p ~/.config/systemd/user
+cp ~/Desktop/MID360S_项目工作文件/系统配置/livox-lidar.service ~/.config/systemd/user/
 systemctl --user daemon-reload
 systemctl --user enable --now livox-lidar
 loginctl enable-linger $USER
 
-# 4. 验证
-source ~/ros2_ws/install/setup.bash
+# 6. 验证
+source ~/Desktop/MID360S_项目工作文件/ros2_ws/install/setup.bash
 ros2 topic hz /livox/lidar        # 应 ~10Hz
 
-# 5. 采集
-~/ros2_ws/start_mapping.sh 测试路线    # 走 → Ctrl+C → 存 maps/ + bags/
+# 7. 采集
+~/Desktop/MID360S_项目工作文件/ros2_ws/start_mapping.sh 测试路线    # 走 → Ctrl+C → 存 maps/ + bags/
 ```
 
 ### 换架构/换系统时
@@ -110,7 +122,7 @@ cd ~/ros2_ws && colcon build --symlink-install
   复用系统 ROS 包）；后端内嵌 rclpy 桥接线程（lidar/IMU 分线程统计频率，
   避免重回调饿死 IMU）；前端零外网依赖（three.min.js 0.149 + OrbitControls
   已本地化，断网可用）。
-- **注意**：平台只是 `start_mapping.sh` 的遥控层，建图逻辑、磁盘 8GB 保护线、
+- **注意**：平台只是 `start_mapping.sh` 的遥控层，建图逻辑、磁盘空间保护、
   存图流程都在脚本里，行为与命令行完全一致。平台进程不要从受限沙箱/受限权限
   环境启动，否则 maps/、bags/ 写盘会被拒（服务走 systemd 用户会话，无此问题）。
 
@@ -160,3 +172,17 @@ bag 约 240MB/分钟，54G 盘装不了几条长路线。`start_mapping.sh` 已�
 | ros2_ws/build、log、bags、Livox-SDK2/build | 可再生构建产物 |
 | 原始下载 tar.gz 包 | 已解压，目录里就是源码 |
 | 21MB 大 pcd 原始文件 | 以 .gz 压缩形式入库（9.8MB），`gunzip -k xxx.pcd.gz` 还原 |
+
+
+## 工程可靠性改造（feat 分支）
+
+当前可靠性改造在 `feat/system-reliability-and-architecture` 分支进行，尚未合并到 main。
+
+- `config/system.env`：统一雷达 IP、网卡、ROS 发行版、磁盘阈值等默认配置。
+- `ros2_ws/lib/project_env.sh`：从项目目录推导工作区、源码、地图和 bag 路径；机器差异放入被忽略的 `config/system.local.env`。
+- `ros2_ws/livox_health_check.py`：同时检查点云与 IMU 消息是否真实到达。
+- `ros2_ws/livox_lidar_daemon.sh`：驱动启动后进行数据级健康检查，发现进程假活时自动重启。
+- `ros2_ws/start_mapping.sh`：启动前检查传感器数据，录制中监控磁盘余量，停止时校验 bag 元数据，并在 bag/地图旁写入实验元数据 JSON。
+- Dashboard 默认仅本机监听；如需局域网访问必须配置访问令牌。文件下载接口采用路径包含校验和文件类型白名单。
+
+> 当前仍需在 Jetson AGX Orin + MID-360S 实机上验证：ROS 2 环境继承、驱动冷启动时序、SIGINT 收尾、磁盘低水位自动停止，以及 Dashboard 令牌流程。未经实机回归，不应把本分支视为已完成部署验证。
