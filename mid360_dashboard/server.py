@@ -35,6 +35,7 @@ STATIC_DIR = BASE_DIR / "static"
 LIDAR_IP = os.environ.get("LIDAR_IP", "192.168.1.157")
 LIDAR_PORT = int(os.environ.get("LIDAR_PORT", "56666"))
 LIDAR_IFACE = os.environ.get("LIDAR_IFACE", "end0")
+DISK_MIN_FREE_GB = int(os.environ.get("DISK_MIN_FREE_GB", "8"))
 DASHBOARD_HOST = os.environ.get("DASHBOARD_HOST", "127.0.0.1")
 DASHBOARD_TOKEN = os.environ.get("MID360_DASHBOARD_TOKEN", "")
 ROS_DISTRO = os.environ.get("ROS_DISTRO", "jazzy")
@@ -319,8 +320,8 @@ class MappingController:
         if rc != 0 or "/livox/lidar" not in out:
             return False, "未发现 /livox/lidar 话题，请确认雷达驱动在跑"
         free_gb = disk_info()["free_gb"]
-        if free_gb < 8:
-            return False, f"磁盘剩余 {free_gb}GB < 8GB（bag 约 300MB/分钟），请先清理"
+        if free_gb < DISK_MIN_FREE_GB:
+            return False, f"磁盘剩余 {free_gb}GB < {DISK_MIN_FREE_GB}GB，请先清理"
         safe_tag = re.sub(r"[^\w\u4e00-\u9fff\-]", "_", tag or "map")[:40] or "map"
         self.tag = safe_tag
         ts = time.strftime("%Y%m%d_%H%M%S")
