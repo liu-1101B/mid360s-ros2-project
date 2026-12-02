@@ -150,3 +150,13 @@ bag 约 240MB/分钟，54G 盘装不了几条长路线。`start_mapping.sh` 已�
 先查内存大户：`ps aux --sort=-%mem | head`。本机装过 Qwen3-30B 本地大模型
 （`local-ai` / `local-ai-webui` 服务，占 20GB 内存并吃满 eMMC），重负载时任何
 文件分析都会超时。不用时：`sudo systemctl stop local-ai local-ai-webui`。
+
+## 本仓库与本地文件夹的差异（有意排除）
+
+| 排除项 | 原因 |
+|---|---|
+| m360src/FAST_LIO-ROS2/doc/（演示 gif + 论文，~98MB） | 上游仓库 hku-mars/FAST_LIO 就有 |
+| mid360_dashboard/venv/ | Python 虚拟环境，部署时按 server.py 头部注释重建 |
+| ros2_ws/build、log、bags、Livox-SDK2/build | 可再生构建产物 |
+| 原始下载 tar.gz 包 | 已解压，目录里就是源码 |
+| 21MB 大 pcd 原始文件 | 以 .gz 压缩形式入库（9.8MB），`gunzip -k xxx.pcd.gz` 还原 |
