@@ -43,7 +43,7 @@ MID360S_项目工作文件/
 ### 前提
 - Ubuntu 24.04 aarch64 + ROS 2 Jazzy（`sudo apt install ros-jazzy-desktop` 级别）
 - 项目目录建议整体放在 `~/Desktop/MID360S_项目工作文件`，也可以放在其他位置；
-  若目录不同，只需在 systemd 服务文件中修改 `MID360_PROJECT_ROOT`，不再需要改源码中的用户绝对路径。
+  若目录不同，请同步修改两个 systemd 服务文件中的 `MID360_PROJECT_ROOT`、`ROS_WS` 和 `ROS_INSTALL`；不再需要改源码中的用户绝对路径。
 - 硬件：雷达 + PoE 注入器 + 网线（雷达 192.168.1.157 固定 IP）
 
 ### 步骤
@@ -85,7 +85,7 @@ ros2 topic hz /livox/lidar        # 应 ~10Hz
 ### 换架构/换系统时
 `install/` 是本机（aarch64 Jazzy）编译产物，同平台直接可用；不同平台删掉后重编：
 ```bash
-cd ~/ros2_ws && colcon build --symlink-install
+cd ~/Desktop/MID360S_项目工作文件/ros2_ws && colcon build --symlink-install
 ```
 （源码补丁已包含在 m360src 里：驱动 CMakeLists、FAST-LIO C++17、ikd-Tree 补全。）
 
