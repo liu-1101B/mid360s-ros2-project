@@ -43,6 +43,7 @@ IMU_TOPIC = os.environ.get("IMU_TOPIC", "/livox/imu")
 LIDAR_PORT = int(os.environ.get("LIDAR_PORT", "56666"))
 LIDAR_IFACE = os.environ.get("LIDAR_IFACE", "end0")
 DISK_MIN_FREE_GB = int(os.environ.get("DISK_MIN_FREE_GB", "8"))
+DISK_STOP_FREE_GB = int(os.environ.get("DISK_STOP_FREE_GB", "4"))
 DASHBOARD_HOST = os.environ.get("DASHBOARD_HOST", "127.0.0.1")
 DASHBOARD_TOKEN = os.environ.get("MID360_DASHBOARD_TOKEN", "")
 ROS_DISTRO = os.environ.get("ROS_DISTRO", "jazzy")
@@ -540,6 +541,26 @@ def api_download(kind: str, name: str):
     except FileNotFoundError:
         return JSONResponse({"error": "not found"}, 404)
     if p.is_dir() and kind == "bags":
+        # ZIP creation temporarily duplicates the bag on the same filesystem.
+        # Refuse the operation unless the uncompressed upper bound still leaves
+        # the configured emergency reserve available.
+        bag_bytes = 0
+        for root, _, files in os.walk(p, followlinks=False):
+            for filename in files:
+                candidate = Path(root) / filename
+                if candidate.is_symlink():
+                    continue
+                try:
+                    bag_bytes += candidate.stat().st_size
+                except OSError:
+                    continue
+        free_bytes = os.statvfs(base).f_bavail * os.statvfs(base).f_frsize
+        reserve_bytes = DISK_STOP_FREE_GB * 1024**3
+        if free_bytes < bag_bytes + reserve_bytes:
+            return JSONResponse(
+                {"error": "insufficient free space to create a bag archive safely"},
+                status_code=507,
+            )
         zip_path = base / (p.name + ".zip")
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as z:
             for root, dirs, files in os.walk(p, followlinks=False):
