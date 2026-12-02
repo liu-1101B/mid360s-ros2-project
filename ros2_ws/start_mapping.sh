@@ -92,8 +92,12 @@ cleanup() {
   export MID360_META_IFACE="${LIDAR_IFACE}" MID360_META_ROS_DISTRO="${ROS_DISTRO}"
   export MID360_META_LIDAR_TOPIC="${LIDAR_TOPIC}" MID360_META_IMU_TOPIC="${IMU_TOPIC}"
   export MID360_META_BAG_VALID="${BAG_INFO_OK}"
-  python3 "${SCRIPT_DIR}/write_experiment_metadata.py"
-  echo "实验元数据已写入 bag 目录和地图旁的 metadata.json"
+  if [[ -d "${BAG}" || -f "${MAP}" ]]; then
+    python3 "${SCRIPT_DIR}/write_experiment_metadata.py"
+    echo "实验元数据已写入 bag 目录和地图旁的 metadata.json"
+  else
+    echo "[提示] 本次任务未生成 bag 或地图，跳过实验元数据写入"
+  fi
   echo "采集收尾完成"
   return "${exit_code}"
 }
@@ -103,7 +107,7 @@ trap request_stop INT TERM
 trap cleanup EXIT
 
 echo "== 数据预检 =="
-if ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8; then
+if ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8 --lidar-topic "${LIDAR_TOPIC}" --imu-topic "${IMU_TOPIC}"; then
   echo "[错误] 雷达点云/IMU 数据不健康，拒绝开始采集" >&2
   exit 1
 fi
