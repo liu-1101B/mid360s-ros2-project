@@ -19,7 +19,7 @@ fi
 
 ROS_DISTRO="${ROS_DISTRO:-jazzy}"
 ROS_SETUP="${ROS_SETUP:-/opt/ros/${ROS_DISTRO}/setup.bash}"
-ROS_WS="${ROS_WS:-${_MID360_WS_DEFAULT}}"
+ROS_WS="${ROS_WS:-${MID360_PROJECT_ROOT}/ros2_ws}"
 ROS_INSTALL_SETUP="${ROS_INSTALL_SETUP:-${ROS_WS}/install/setup.bash}"
 
 LIDAR_IP="${LIDAR_IP:-192.168.1.157}"
