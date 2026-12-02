@@ -36,8 +36,26 @@ SYSTEM_MEM_STOP_GB="${SYSTEM_MEM_STOP_GB:-2}"
 MAPS_DIR="${MAPS_DIR:-${ROS_WS}/maps}"
 BAGS_DIR="${BAGS_DIR:-${ROS_WS}/bags}"
 LIVOX_LAUNCH="${LIVOX_LAUNCH:-${MID360_PROJECT_ROOT}/m360src/livox_ros_driver2-master/launch_ROS2/msg_MID360s_launch.py}"
+LIVOX_CONFIG_SOURCE="${LIVOX_CONFIG_SOURCE:-${MID360_PROJECT_ROOT}/m360src/livox_ros_driver2-master/config/MID360s_config.json}"
+LIVOX_CONFIG_RUNTIME="${LIVOX_CONFIG_RUNTIME:-${TMPDIR:-/tmp}/mid360s_config_${UID}.json}"
 FASTLIO_CONFIG="${FASTLIO_CONFIG:-${MID360_PROJECT_ROOT}/m360src/FAST_LIO-ROS2/config/mid360.yaml}"
 FASTLIO_BIN="${FASTLIO_BIN:-${ROS_WS}/install/fast_lio/lib/fast_lio/fastlio_mapping}"
+
+mid360_prepare_livox_config() {
+  if [[ ! -f "${LIVOX_CONFIG_SOURCE}" ]]; then
+    echo "[错误] 找不到 Livox SDK 配置模板: ${LIVOX_CONFIG_SOURCE}" >&2
+    return 1
+  fi
+  if ! python3 "${ROS_WS}/render_livox_config.py" \
+      --source "${LIVOX_CONFIG_SOURCE}" \
+      --output "${LIVOX_CONFIG_RUNTIME}" \
+      --lidar-ip "${LIDAR_IP}" \
+      --host-ip "${LIDAR_HOST_IP}"; then
+    echo "[错误] 无法根据统一配置生成 Livox SDK 配置" >&2
+    return 1
+  fi
+  export MID360_LIVOX_CONFIG="${LIVOX_CONFIG_RUNTIME}"
+}
 
 mid360_source_ros() {
   if [[ ! -f "${ROS_SETUP}" ]]; then
