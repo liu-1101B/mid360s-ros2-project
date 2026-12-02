@@ -38,6 +38,7 @@ BAGS_DIR="${BAGS_DIR:-${ROS_WS}/bags}"
 LIVOX_LAUNCH="${LIVOX_LAUNCH:-${MID360_PROJECT_ROOT}/m360src/livox_ros_driver2-master/launch_ROS2/msg_MID360s_launch.py}"
 LIVOX_CONFIG_SOURCE="${LIVOX_CONFIG_SOURCE:-${MID360_PROJECT_ROOT}/m360src/livox_ros_driver2-master/config/MID360s_config.json}"
 LIVOX_CONFIG_RUNTIME="${LIVOX_CONFIG_RUNTIME:-${TMPDIR:-/tmp}/mid360s_config_${UID}.json}"
+LIVOX_CONFIG_RENDERER="${LIVOX_CONFIG_RENDERER:-${MID360_PROJECT_ROOT}/ros2_ws/render_livox_config.py}"
 FASTLIO_CONFIG="${FASTLIO_CONFIG:-${MID360_PROJECT_ROOT}/m360src/FAST_LIO-ROS2/config/mid360.yaml}"
 FASTLIO_BIN="${FASTLIO_BIN:-${ROS_WS}/install/fast_lio/lib/fast_lio/fastlio_mapping}"
 
