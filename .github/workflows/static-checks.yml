@@ -26,6 +26,8 @@ jobs:
         run: |
           python3 -m py_compile \
             ros2_ws/livox_health_check.py \
+            ros2_ws/render_livox_config.py \
+            ros2_ws/tests/test_render_livox_config.py \
             ros2_ws/write_experiment_metadata.py \
             ros2_ws/livox_pcd_snap.py \
             mid360_dashboard/path_security.py \
