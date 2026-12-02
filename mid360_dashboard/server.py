@@ -205,7 +205,7 @@ def driver_service_state():
 
 
 def disk_info(path=None):
-    path = path or str(ROS_WS)
+    path = path or str(BAGS_DIR)
     try:
         st = os.statvfs(path)
         return {"total_gb": round(st.f_blocks * st.f_frsize / 2**30, 1),
