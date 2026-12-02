@@ -1,0 +1,23 @@
+name: Static checks
+
+on:
+  push:
+    branches:
+      - main
+      - feat/system-reliability-and-architecture
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check shell syntax
+        run: |
+          bash -n ros2_ws/start_livox.sh
+          bash -n ros2_ws/start_mapping.sh
+          bash -n ros2_ws/livox_lidar_daemon.sh
+          bash -n ros2_ws/lib/project_env.sh
+      - name: Check Python syntax
+        run: |
+          python3 -m py_compile             ros2_ws/livox_health_check.py             ros2_ws/livox_pcd_snap.py             mid360_dashboard/server.py
