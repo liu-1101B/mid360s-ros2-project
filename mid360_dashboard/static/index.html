@@ -208,8 +208,9 @@ window.addEventListener('resize', onResize);
 let wsFrames = 0, wsLastFpsT = performance.now(), curPts = 0, wsEverGot = false;
 let authToken = sessionStorage.getItem('mid360DashboardToken') || '';
 function wsUrl() {
-  const base = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/points';
-  return authToken ? base + '?token=' + encodeURIComponent(authToken) : base;
+  // Authentication is carried by the same-origin HttpOnly cookie set after
+  // the first successful token-authenticated API request.
+  return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/points';
 }
 function connectWS() {
   const ws = new WebSocket(wsUrl());
