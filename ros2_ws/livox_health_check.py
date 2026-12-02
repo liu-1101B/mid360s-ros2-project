@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that MID-360S point cloud and IMU messages are arriving."""
+"""Check that configured MID-360S point cloud and IMU topics are receiving data."""
 import argparse
 import time
 
@@ -10,22 +10,18 @@ from sensor_msgs.msg import Imu
 
 
 class HealthProbe(Node):
-    def __init__(self):
+    def __init__(self, lidar_topic, imu_topic):
         super().__init__("mid360_health_probe")
         self.lidar_count = 0
         self.imu_count = 0
-        self.last_lidar = None
-        self.last_imu = None
-        self.create_subscription(CustomMsg, "/livox/lidar", self.on_lidar, 10)
-        self.create_subscription(Imu, "/livox/imu", self.on_imu, 100)
+        self.create_subscription(CustomMsg, lidar_topic, self.on_lidar, 10)
+        self.create_subscription(Imu, imu_topic, self.on_imu, 100)
 
-    def on_lidar(self, msg):
+    def on_lidar(self, _msg):
         self.lidar_count += 1
-        self.last_lidar = time.monotonic()
 
-    def on_imu(self, msg):
+    def on_imu(self, _msg):
         self.imu_count += 1
-        self.last_imu = time.monotonic()
 
 
 def main():
@@ -33,10 +29,15 @@ def main():
     parser.add_argument("--timeout", type=float, default=8.0)
     parser.add_argument("--min-lidar", type=int, default=3)
     parser.add_argument("--min-imu", type=int, default=10)
+    parser.add_argument("--lidar-topic", default="/livox/lidar")
+    parser.add_argument("--imu-topic", default="/livox/imu")
     args = parser.parse_args()
 
+    if args.timeout <= 0 or args.min_lidar < 1 or args.min_imu < 1:
+        parser.error("timeout and message thresholds must be positive")
+
     rclpy.init()
-    node = HealthProbe()
+    node = HealthProbe(args.lidar_topic, args.imu_topic)
     deadline = time.monotonic() + args.timeout
     try:
         while time.monotonic() < deadline and rclpy.ok():
