@@ -18,6 +18,7 @@ BAG_PID=""
 FLIO_PID=""
 CLEANED=0
 STOP_REQUESTED=0
+MEMORY_WARNED=0
 
 stop_group() {
   local pid="$1" signal="$2"
@@ -154,6 +155,21 @@ while [[ "${STOP_REQUESTED}" -eq 0 ]]; do
   FREE_GB="$(mid360_free_gb "${BAGS_DIR}")"
   if (( FREE_GB < DISK_STOP_FREE_GB )); then
     echo "[保护] 磁盘仅剩 ${FREE_GB}GiB，触发安全停止"
+    break
+  fi
+
+  RSS_GB="$(mid360_rss_gb "${FLIO_PID}")"
+  MEM_AVAILABLE_GB="$(mid360_mem_available_gb)"
+  if (( RSS_GB >= FASTLIO_RSS_WARN_GB && MEMORY_WARNED == 0 )); then
+    echo "[警告] FAST-LIO RSS 已达 ${RSS_GB}GiB（警戒线 ${FASTLIO_RSS_WARN_GB}GiB）"
+    MEMORY_WARNED=1
+  fi
+  if (( RSS_GB >= FASTLIO_RSS_STOP_GB )); then
+    echo "[保护] FAST-LIO RSS 达到 ${RSS_GB}GiB（停止线 ${FASTLIO_RSS_STOP_GB}GiB），触发安全停止"
+    break
+  fi
+  if (( MEM_AVAILABLE_GB < SYSTEM_MEM_STOP_GB )); then
+    echo "[保护] 系统可用内存仅剩 ${MEM_AVAILABLE_GB}GiB，触发安全停止"
     break
   fi
   sleep 5
