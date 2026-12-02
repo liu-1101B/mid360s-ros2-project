@@ -22,7 +22,10 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from path_security import resolve_download_path
+try:
+    from .path_security import resolve_download_path
+except ImportError:  # direct execution: python mid360_dashboard/server.py
+    from path_security import resolve_download_path
 
 # ---------------------------------------------------------------- 路径
 HOME = Path.home()
