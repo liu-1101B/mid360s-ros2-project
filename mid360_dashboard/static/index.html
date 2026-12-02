@@ -354,17 +354,52 @@ async function loadLists() {
     const [m, b] = await Promise.all([fetchJSON('/api/maps'), fetchJSON('/api/bags')]);
     $('mapsBody').innerHTML = m.maps.length ? m.maps.map(x =>
       `<tr><td>${esc(x.name)}</td><td>${x.size_mb} MB</td><td>${x.mtime}</td>
-       <td><a href="/api/download/maps/${encodeURIComponent(x.name)}">下载</a></td></tr>`).join('')
+       <td><a href="/api/download/maps/${encodeURIComponent(x.name)}" data-auth-download>下载</a></td></tr>`).join('')
       : '<tr><td colspan="4" class="empty">暂无地图</td></tr>';
     $('bagsBody').innerHTML = b.bags.length ? b.bags.map(x =>
       `<tr><td>${esc(x.name)}</td><td>${x.size_mb} MB</td><td>${x.files}</td>
-       <td><a href="/api/download/bags/${encodeURIComponent(x.name)}">下载</a></td></tr>`).join('')
+       <td><a href="/api/download/bags/${encodeURIComponent(x.name)}" data-auth-download>下载</a></td></tr>`).join('')
       : '<tr><td colspan="4" class="empty">暂无 bag</td></tr>';
   } catch (e) {}
 }
 function esc(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
 setInterval(loadLists, 10000);
 loadLists();
+
+// Native anchor navigation cannot attach the Bearer token required by protected
+// download endpoints. Fetch with the same token flow as the JSON API, then save
+// the returned blob locally.
+document.addEventListener('click', async (event) => {
+  const link = event.target.closest('a[data-auth-download]');
+  if (!link) return;
+  event.preventDefault();
+  try {
+    const headers = new Headers();
+    if (authToken) headers.set('Authorization', 'Bearer ' + authToken);
+    let response = await fetch(link.href, { headers });
+    if (response.status === 401) {
+      const entered = prompt('请输入 MID-360S Dashboard 访问令牌');
+      if (!entered) return;
+      authToken = entered;
+      sessionStorage.setItem('mid360DashboardToken', authToken);
+      headers.set('Authorization', 'Bearer ' + authToken);
+      response = await fetch(link.href, { headers });
+    }
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const blob = await response.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const save = document.createElement('a');
+    save.href = objectUrl;
+    save.download = decodeURIComponent(link.pathname.split('/').pop()) +
+      (link.pathname.includes('/bags/') ? '.zip' : '');
+    document.body.appendChild(save);
+    save.click();
+    save.remove();
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+  } catch (error) {
+    alert('下载失败：' + error.message);
+  }
+});
 </script>
 </body>
 </html>
