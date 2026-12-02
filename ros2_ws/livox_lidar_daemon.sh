@@ -47,7 +47,7 @@ while [[ "${STOP}" -eq 0 ]]; do
   # SDK discovery/initialization may take ~20s on a cold boot.
   sleep 25
   if [[ "${STOP}" -eq 0 ]] && kill -0 "${DRIVER_PID}" 2>/dev/null &&
-     ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8; then
+     ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8 --lidar-topic "${LIDAR_TOPIC}" --imu-topic "${IMU_TOPIC}"; then
     echo "[livox-supervisor] no sensor data after startup grace period; restarting"
     stop_driver
   fi
@@ -55,7 +55,7 @@ while [[ "${STOP}" -eq 0 ]]; do
   while [[ "${STOP}" -eq 0 ]] && kill -0 "${DRIVER_PID}" 2>/dev/null; do
     sleep 15
     [[ "${STOP}" -eq 1 ]] && break
-    if ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8; then
+    if ! timeout 12 python3 "${SCRIPT_DIR}/livox_health_check.py" --timeout 8 --lidar-topic "${LIDAR_TOPIC}" --imu-topic "${IMU_TOPIC}"; then
       echo "[livox-supervisor] driver alive but ROS data unhealthy; restarting"
       stop_driver
       break
