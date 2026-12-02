@@ -19,7 +19,7 @@ jobs:
           bash -n ros2_ws/livox_lidar_daemon.sh
           bash -n ros2_ws/lib/project_env.sh
       - name: Run path security tests
-        run: python3 -m unittest discover -s mid360_dashboard/tests -v
+        run: python3 -m unittest discover -s mid360_dashboard/tests -t . -v
       - name: Check Python syntax
         run: |
           python3 -m py_compile \
