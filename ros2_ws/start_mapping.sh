@@ -6,7 +6,7 @@ source "${SCRIPT_DIR}/lib/project_env.sh"
 mid360_source_ros
 
 TAG="${1:-map}"
-TAG="$(printf '%s' "${TAG}" | tr -cs '[:alnum:]_\-一-龥' '_' | cut -c1-48)"
+TAG="$(printf '%s' "${TAG}" | sed 's/[^[:alnum:]_-]/_/g' | cut -c1-48)"
 [[ -n "${TAG}" ]] || TAG="map"
 TS="$(date +%Y%m%d_%H%M%S)"
 mkdir -p "${MAPS_DIR}" "${BAGS_DIR}"
@@ -28,10 +28,13 @@ wait_group() {
   local pid="$1" seconds="$2"
   [[ -n "${pid}" ]] || return 0
   for ((i=0; i<seconds*2; i++)); do
-    kill -0 "${pid}" 2>/dev/null || return 0
+    local state
+    state="$(ps -o stat= -p "${pid}" 2>/dev/null | tr -d ' ')"
+    [[ -z "${state}" || "${state}" == Z* ]] && break
     sleep 0.5
   done
   stop_group "${pid}" KILL
+  wait "${pid}" 2>/dev/null || true
 }
 
 cleanup() {
