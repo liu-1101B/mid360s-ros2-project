@@ -138,6 +138,55 @@ def proc_running(patterns):
         return []
 
 
+def resource_info():
+    """Best-effort host and FAST-LIO resource telemetry from Linux proc/sysfs."""
+    memory = {}
+    try:
+        with open("/proc/meminfo", encoding="ascii") as stream:
+            for line in stream:
+                key, value = line.split(":", 1)
+                if key in {"MemTotal", "MemAvailable"}:
+                    memory[key] = int(value.split()[0])
+    except (OSError, ValueError):
+        pass
+
+    temperatures = []
+    for path in glob.glob("/sys/class/thermal/thermal_zone*/temp"):
+        try:
+            with open(path, encoding="ascii") as stream:
+                value = float(stream.read().strip())
+            if value > 0:
+                temperatures.append(value / 1000.0)
+        except (OSError, ValueError):
+            continue
+
+    rss_kb = 0
+    for pid in proc_running(["fastlio_mapping"]):
+        try:
+            with open(f"/proc/{pid}/status", encoding="ascii") as stream:
+                for line in stream:
+                    if line.startswith("VmRSS:"):
+                        rss_kb = max(rss_kb, int(line.split()[1]))
+                        break
+        except (OSError, ValueError, IndexError):
+            continue
+
+    try:
+        load_1m = round(os.getloadavg()[0], 2)
+    except (OSError, AttributeError):
+        load_1m = None
+
+    total = memory.get("MemTotal", 0) / 1024 / 1024
+    available = memory.get("MemAvailable", 0) / 1024 / 1024
+    return {
+        "memory_total_gb": round(total, 1),
+        "memory_available_gb": round(available, 1),
+        "fastlio_rss_gb": round(rss_kb / 1024 / 1024, 2),
+        "load_1m": load_1m,
+        "max_temperature_c": round(max(temperatures), 1) if temperatures else None,
+    }
+
+
 def driver_service_state():
     env = {**os.environ, "XDG_RUNTIME_DIR": f"/run/user/{os.getuid()}"}
     try:
@@ -410,6 +459,7 @@ def api_status():
                    "process": len(proc_running(["livox_ros_driver2_node"])) > 0},
         "rates": rates,
         "disk": disk_info(),
+        "resources": resource_info(),
         "mapping": mapctl.status(),
     }
 
