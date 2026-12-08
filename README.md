@@ -160,3 +160,14 @@ bag 约 240MB/分钟，54G 盘装不了几条长路线。`start_mapping.sh` 已�
 | ros2_ws/build、log、bags、Livox-SDK2/build | 可再生构建产物 |
 | 原始下载 tar.gz 包 | 已解压，目录里就是源码 |
 | 21MB 大 pcd 原始文件 | 以 .gz 压缩形式入库（9.8MB），`gunzip -k xxx.pcd.gz` 还原 |
+
+## 特别鸣谢
+
+本项目从接线、配网到编译驱动、FAST-LIO 建图，全程参考了以下 B 站（哔哩哔哩）
+教学视频，少走很多弯路，特此鸣谢：
+
+- **Robofish** —— Livox MID-360 × ROS2 系列教学视频
+- **三秋四夏11** —— MID-360 ROS2 SLAM 建图定位教学视频
+
+> 感谢两位 UP 主的开源分享与耐心讲解。（如需附上具体视频链接，可在本仓库
+> Issues 中补充，或直接在 README 此节追加 b23.tv 短链。）
